@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="Elite Academy – Premium Student Result Management, Analytics & Digital Vault System."/>
+  <title>Elite Academy – Staff & Results Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import { getDatabase, ref, set, get, remove, onValue, push } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+    // ═══════════════════════════════════════════
+    // FIREBASE CONFIG
+    // ═══════════════════════════════════════════
+    const firebaseConfig = {
+      apiKey: "AIzaSyBOp8vSZggO4uiQ-yspQ8WcHRT4mgNUdoE",
+      authDomain: "elite-education-3203e.firebaseapp.com",
+      databaseURL: "https://elite-education-3203e-default-rtdb.firebaseio.com",
+      projectId: "elite-education-3203e",
+      storageBucket: "elite-education-3203e.firebasestorage.app",
+      messagingSenderId: "187237924446",
+      appId: "1:187237924446:web:d3841e6f1191df8f1a7ecf"
+    };
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // ═══════════════════════════════════════════
+    // STATE
+    // ═══════════════════════════════════════════
+    const state = {
+      students: {}, results: {}, pendingRequests: {},
+      portalStudents: {}, portalMarks: {}, lectures: {}
+    };
+    const ADMIN_CODE = 'elite2026';
+    let logoDataURL = '';
+    let currentSlipId = null;
+    let bulkRows = [], bulkTestMeta = {};
+
+    // ═══════════════════════════════════════════
+    // SUBJECTS MAP
+    // ═══════════════════════════════════════════
+    const SUBJECTS = {
+      '9':  { Science:['Mathematics','Science','Social Science','English','Hindi/Gujarati'], Commerce:['Mathematics','Science','Social Science','English','Hindi/Gujarati'], General:['Mathematics','Science','Social Science','English','Hindi/Gujarati'] },
+      '10': { Science:['Mathematics','Science','Social Science','English','Hindi/Gujarati'], Commerce:['Mathematics','Science','Social Science','English','Hindi/Gujarati'], General:['Mathematics','Science','Social Science','English','Hindi/Gujarati'] },
+      '11': { Science:['Physics','Chemistry','Mathematics','Biology','English'], Commerce:['Accountancy','Business Studies','Economics','Mathematics','English'], General:['English','Mathematics','Social Science','Computer Science','Physical Education'] },
+      '12': { Science:['Physics','Chemistry','Mathematics','Biology','English'], Commerce:['Accountancy','Business Studies','Economics','Mathematics','English'], General:['English','Mathematics','Social Science','Computer Science','Physical Education'] }
+    };
+
+    // ═══════════════════════════════════════════
+    // UTILITIES
+    // ═══════════════════════════════════════════
+    function phoneKey(p) { return p.replace(/[^0-9]/g,''); }
+    function getGrade(pct) {
+      if(pct>=90) return {g:'A+',c:'badge-a'};
+      if(pct>=80) return {g:'A', c:'badge-a'};
+      if(pct>=70) return {g:'B+',c:'badge-b'};
+      if(pct>=60) return {g:'B', c:'badge-b'};
+      if(pct>=50) return {g:'C', c:'badge-c'};
+      if(pct>=35) return {g:'D', c:'badge-d'};
+      return {g:'F',c:'badge-d'};
+    }
+
+    // ═══════════════════════════════════════════
+    // TOAST NOTIFICATION
+    // ═══════════════════════════════════════════
+    function showToast(msg, isErr=false) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = 'toast' + (isErr ? ' error' : '');
+      t.classList.add('show');
+      clearTimeout(window._toastTO);
+      window._toastTO = setTimeout(() => t.classList.remove('show'), 3200);
+    }
+
+    // ═══════════════════════════════════════════
+    // THREE.JS 3D SCENE
+    // ═══════════════════════════════════════════
+    function init3DScene() {
+      const container = document.getElementById('threejs-container');
+      if (!container || typeof THREE === 'undefined') return;
+      const w = container.clientWidth, h = container.clientHeight || 340;
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(45, w/h, 1, 1000);
+      camera.position.z = 180;
+      const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      container.appendChild(renderer.domElement);
+
+      // Lights
+      scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+      const pl1 = new THREE.PointLight(0xffd700, 2.5, 300); pl1.position.set(60,60,60); scene.add(pl1);
+      const pl2 = new THREE.PointLight(0x3498db, 1.8, 300); pl2.position.set(-60,-60,60); scene.add(pl2);
+
+      // Main group
+      const group = new THREE.Group(); scene.add(group);
+
+      // Core Octahedron
+      const coreWire = new THREE.Mesh(
+        new THREE.OctahedronGeometry(26, 0),
+        new THREE.MeshPhongMaterial({ color:0xd4af37, wireframe:true, emissive:0x2a1c00, shininess:50 })
+      );
+      group.add(coreWire);
+      const coreInner = new THREE.Mesh(
+        new THREE.OctahedronGeometry(13, 0),
+        new THREE.MeshPhongMaterial({ color:0x0d192d, emissive:0x060d1a, transparent:true, opacity:0.85, shininess:5 })
+      );
+      group.add(coreInner);
+
+      // Orbiting Torus Ring
+      const torus = new THREE.Mesh(
+        new THREE.TorusGeometry(40, 1.4, 8, 52),
+        new THREE.MeshPhongMaterial({ color:0x3498db, wireframe:true, emissive:0x071e3d })
+      );
+      torus.rotation.x = Math.PI / 2.4;
+      group.add(torus);
+
+      // Particles
+      const pGeo = new THREE.BufferGeometry();
+      const pCount = 220, pos = new Float32Array(pCount*3);
+      for (let i=0; i<pCount*3; i+=3) {
+        const r = 62 + Math.random()*40, t = Math.random()*Math.PI*2, p = Math.acos(2*Math.random()-1);
+        pos[i]   = r*Math.sin(p)*Math.cos(t);
+        pos[i+1] = r*Math.sin(p)*Math.sin(t);
+        pos[i+2] = r*Math.cos(p);
+      }
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const pc = document.createElement('canvas'); pc.width=pc.height=16;
+      const cx = pc.getContext('2d'), gr = cx.createRadialGradient(8,8,0,8,8,8);
+      gr.addColorStop(0,'rgba(255,215,0,1)'); gr.addColorStop(1,'rgba(255,215,0,0)');
+      cx.fillStyle=gr; cx.fillRect(0,0,16,16);
+      const ptx = new THREE.CanvasTexture(pc);
+      const particles = new THREE.Points(pGeo, new THREE.PointsMaterial({ size:2.8, map:ptx, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, opacity:0.75 }));
+      scene.add(particles);
+
+      let mx=0, my=0;
+      document.addEventListener('mousemove', e => { mx=(e.clientX-window.innerWidth/2)*0.04; my=(e.clientY-window.innerHeight/2)*0.04; });
+      window.addEventListener('resize', () => {
+        const nw=container.clientWidth, nh=container.clientHeight||340;
+        camera.aspect=nw/nh; camera.updateProjectionMatrix(); renderer.setSize(nw,nh);
+      });
+
+      (function animate() {
+        requestAnimationFrame(animate);
+        group.rotation.y += 0.007; group.rotation.x += 0.003;
+        torus.rotation.z -= 0.009;
+        particles.rotation.y -= 0.002;
+        group.position.x += (mx*0.15 - group.position.x)*0.05;
+        group.position.y += (-my*0.15 - group.position.y)*0.05;
+        renderer.render(scene, camera);
+      })();
+    }
+
+    // ═══════════════════════════════════════════
+    // LOGO
+    // ═══════════════════════════════════════════
+    function initLogo() {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+        <defs>
+          <linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#1a3a6b"/><stop offset="100%" stop-color="#0a1628"/></linearGradient>
+          <linearGradient id="g2" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#f0c040"/><stop offset="100%" stop-color="#c9a84c"/></linearGradient>
+        </defs>
+        <rect width="120" height="120" rx="14" fill="url(#g1)"/>
+        <path d="M60 14 L88 26 L88 62 Q88 84 60 97 Q32 84 32 62 L32 26 Z" fill="none" stroke="url(#g2)" stroke-width="3.5"/>
+        <path d="M60 20 L84 31 L84 62 Q84 81 60 93 Q36 81 36 62 L36 31 Z" fill="rgba(201,168,76,.1)"/>
+        <text x="60" y="70" text-anchor="middle" font-family="Georgia,serif" font-size="31" font-weight="900" fill="url(#g2)">E</text>
+        <text x="60" y="108" text-anchor="middle" font-family="Arial,sans-serif" font-size="7.5" font-weight="700" fill="#c9a84c" letter-spacing="2">ELITE EDU</text>
+      </svg>`;
+      logoDataURL = 'data:image/svg+xml;base64,' + btoa(svg);
+      const el = document.getElementById('logoImg');
+      if(el) el.src = logoDataURL;
+    }
+
+    // ═══════════════════════════════════════════
+    // FIREBASE INIT & LISTENERS
+    // ═══════════════════════════════════════════
+    function initFirebase() {
+      showLoader(true);
+      onValue(ref(db,'students'), snap => {
+        state.students = snap.val()||{};
+        onValue(ref(db,'results'), snap2 => {
+          state.results = snap2.val()||{};
+          showLoader(false);
+          renderAll();
+        });
+      });
+      onValue(ref(db,'pendingRequests'), snap => { state.pendingRequests=snap.val()||{}; renderApprovalsTab(); });
+      onValue(ref(db,'portalStudents'),  snap => { state.portalStudents=snap.val()||{};  renderApprovalsTab(); });
+      onValue(ref(db,'portalMarks'),     snap => { state.portalMarks=snap.val()||{}; });
+      onValue(ref(db,'lectures'),        snap => { state.lectures=snap.val()||{};        renderApprovalsTab(); });
+    }
+
+    function showLoader(show) {
+      document.getElementById('loader').style.display = show ? 'flex' : 'none';
+    }
+
+    // ═══════════════════════════════════════════
+    // TAB NAVIGATION
+    // ═══════════════════════════════════════════
+    window.showTab = function(tab) {
+      const tabs=['dashboard','students','marks','results','leaderboard','approvals','portalstudents','lectures'];
+      document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', tabs[i]===tab));
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      const pg = document.getElementById('page-'+tab);
+      if(pg) pg.classList.add('active');
+      if(tab==='results') renderResults();
+      if(tab==='leaderboard') renderLeaderboard();
+      if(tab==='students') renderStudents();
+    };
+
+    // ═══════════════════════════════════════════
+    // STAFF LOGIN
+    // ═══════════════════════════════════════════
+    window.tryAdminLogin = function() {
+      const code = document.getElementById('portalAdminCode').value;
+      if(code === ADMIN_CODE) {
+        document.getElementById('landingScreen').style.display='none';
+        document.getElementById('adminConsole').style.display='block';
+        showToast('Staff access granted ✅');
+        renderAll();
+      } else {
+        showToast('Incorrect access code!', true);
+      }
+    };
+    window.portalAdminLogout = function() {
+      document.getElementById('adminConsole').style.display='none';
+      document.getElementById('landingScreen').style.display='block';
+      document.getElementById('portalAdminCode').value='';
+    };
+
+    // ═══════════════════════════════════════════
+    // STUDENT CRUD
+    // ═══════════════════════════════════════════
+    window.addStudent = async function() {
+      const name=document.getElementById('stName').value.trim();
+      const roll=document.getElementById('stRoll').value.trim();
+      const cls=document.getElementById('stClass').value;
+      const stream=document.getElementById('stStream').value;
+      const year=document.getElementById('stYear').value;
+      const phone=document.getElementById('stPhone').value.trim();
+      if(!name||!cls||!stream){ showToast('Fill name, class & stream!',true); return; }
+      const dup=Object.values(state.students).find(s=>s.roll===roll&&s.class===cls&&s.stream===stream&&s.year===year&&roll!=='');
+      if(dup){ showToast('Roll number already exists!',true); return; }
+      const id='stu_'+Date.now();
+      await set(ref(db,'students/'+id),{id,name,roll,class:cls,stream,year,phone,addedOn:new Date().toLocaleDateString('en-IN')});
+      showToast('✅ '+name+' added!');
+      clearStudentForm();
+    };
+    window.clearStudentForm = function() {
+      ['stName','stRoll','stPhone'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+      document.getElementById('stClass').value='';
+      document.getElementById('stStream').value='';
+      document.getElementById('stYear').value='2024-25';
+    };
+    window.deleteStudent = async function(id) {
+      if(!confirm('Delete this student and all their results?')) return;
+      await remove(ref(db,'students/'+id));
+      for(const k of Object.keys(state.results).filter(k=>state.results[k].studentId===id))
+        await remove(ref(db,'results/'+k));
+      showToast('Student deleted.');
+    };
+
+    // ═══════════════════════════════════════════
+    // MARKS ENTRY
+    // ═══════════════════════════════════════════
+    window.filterStudentsForMarks = function() {
+      const fc=document.getElementById('mClass')?.value||'';
+      const fs=document.getElementById('mStream')?.value||'';
+      const sel=document.getElementById('mStudent');
+      if(!sel) return;
+      const prev=sel.value;
+      const list=Object.values(state.students).filter(s=>(!fc||s.class===fc)&&(!fs||s.stream===fs));
+      sel.innerHTML='<option value="">-- Select Student --</option>'+
+        list.map(s=>`<option value="${s.id}">${s.name} (#${s.roll||'—'}) — Std ${s.class} ${s.stream}</option>`).join('');
+      if(prev) sel.value=prev;
+      loadStudentMarks();
+    };
+    window.goEnterMarks = function(sid) {
+      showTab('marks');
+      setTimeout(()=>{ document.getElementById('mClass').value=''; document.getElementById('mStream').value=''; filterStudentsForMarks(); document.getElementById('mStudent').value=sid; loadStudentMarks(); },100);
+    };
+    window.loadStudentMarks = function() {
+      const sid=document.getElementById('mStudent').value;
+      const mc=document.getElementById('marksCard'), rc=document.getElementById('remarkCardM');
+      if(!sid){mc.style.display='none';rc.style.display='none';return;}
+      const stu=state.students[sid];
+      if(!stu){mc.style.display='none';rc.style.display='none';return;}
+      const subjs=SUBJECTS[stu.class]?.[stu.stream]||SUBJECTS[stu.class]?.General||[];
+      document.getElementById('marksCardTitle').textContent=`📚 ${stu.name} — Std ${stu.class} ${stu.stream}`;
+      document.getElementById('marksRows').innerHTML=subjs.map(s=>`
+        <tr>
+          <td><input value="${s}" class="subj-name"/></td>
+          <td><input type="number" class="subj-obt" placeholder="0" min="0" max="200"/></td>
+          <td><input type="number" class="subj-max" value="100" min="1" max="200"/></td>
+        </tr>`).join('');
+      mc.style.display='block'; rc.style.display='block';
+    };
+    window.addExtraSubject = function() {
+      const tr=document.createElement('tr');
+      tr.innerHTML='<td><input class="subj-name" placeholder="Subject Name"/></td><td><input type="number" class="subj-obt" placeholder="0" min="0"/></td><td><input type="number" class="subj-max" value="100" min="1"/></td>';
+      document.getElementById('marksRows').appendChild(tr);
+    };
+    window.saveMarks = async function() {
+      const sid=document.getElementById('mStudent').value;
+      const exam=document.getElementById('mExam').value;
+      const teacher=document.getElementById('mTeacher').value.trim();
+      const remark=document.getElementById('mRemark').value.trim();
+      if(!sid){showToast('Select a student first!',true);return;}
+      const stu=state.students[sid];
+      const names=[...document.querySelectorAll('.subj-name')].map(i=>i.value.trim());
+      const obts=[...document.querySelectorAll('.subj-obt')].map(i=>parseFloat(i.value)||0);
+      const maxs=[...document.querySelectorAll('.subj-max')].map(i=>parseFloat(i.value)||100);
+      if(!names.length){showToast('No subjects!',true);return;}
+      const subjects=names.map((n,i)=>({name:n,obtained:obts[i],max:maxs[i]}));
+      const totalObt=subjects.reduce((a,s)=>a+s.obtained,0);
+      const totalMax=subjects.reduce((a,s)=>a+s.max,0);
+      const pct=Math.round((totalObt/totalMax)*1000)/10;
+      const grade=getGrade(pct);
+      const passed=subjects.every(s=>(s.obtained/s.max)*100>=35);
+      const oldKey=Object.keys(state.results).find(k=>state.results[k].studentId===sid&&state.results[k].exam===exam);
+      if(oldKey) await remove(ref(db,'results/'+oldKey));
+      const id='res_'+Date.now();
+      await set(ref(db,'results/'+id),{id,studentId:sid,exam,teacher,remark,subjects,totalObt,totalMax,pct,grade:grade.g,passed,date:new Date().toLocaleDateString('en-IN')});
+      showToast(`✅ Result saved for ${stu.name}!`);
+      clearMarksForm();
+    };
+    window.clearMarksForm = function() {
+      document.getElementById('mStudent').value='';
+      document.getElementById('mTeacher').value='';
+      document.getElementById('mRemark').value='';
+      document.getElementById('marksCard').style.display='none';
+      document.getElementById('remarkCardM').style.display='none';
+    };
+
+    // ═══════════════════════════════════════════
+    // RENDER: DASHBOARD
+    // ═══════════════════════════════════════════
+    function renderDashboard() {
+      const stuList=Object.values(state.students);
+      const resList=Object.values(state.results);
+      const passed=resList.filter(r=>r.passed).length;
+      const avg=resList.length?Math.round(resList.reduce((a,r)=>a+r.pct,0)/resList.length*10)/10:0;
+      document.getElementById('statsArea').innerHTML=`
+        <div class="stats-grid">
+          <div class="stat-box"><div class="stat-num">${stuList.length}</div><div class="stat-label">Students</div></div>
+          <div class="stat-box"><div class="stat-num">${resList.length}</div><div class="stat-label">Results</div></div>
+          <div class="stat-box"><div class="stat-num">${avg}%</div><div class="stat-label">Avg Score</div></div>
+          <div class="stat-box"><div class="stat-num">${passed}</div><div class="stat-label">Passed</div></div>
+        </div>`;
+      const recent=resList.sort((a,b)=>b.id.localeCompare(a.id)).slice(0,5);
+      document.getElementById('recentList').innerHTML=recent.length?recent.map(r=>{
+        const stu=state.students[r.studentId]||{name:'Unknown',roll:'',class:'',stream:''};
+        return `<div class="stu-item" onclick="viewSlip('${r.id}')">
+          <div class="stu-info">
+            <h3>${stu.name} <span class="roll-tag">#${stu.roll||'—'}</span></h3>
+            <p>Std ${stu.class} | ${stu.stream} | ${r.exam}</p>
+            <span class="badge ${getGrade(r.pct).c}">${r.grade} — ${r.pct}%</span>
+          </div>
+          <div class="result-meta">
+            <div class="big-pct">${r.pct}%</div>
+            <div class="${r.passed?'pass':'fail'}">${r.passed?'PASS':'FAIL'}</div>
+            <div class="date-tag">${r.date}</div>
+          </div>
+        </div>`;
+      }).join(''):'<div class="empty">No results yet. Enter student marks to get started! 🎓</div>';
+    }
+
+    // ═══════════════════════════════════════════
+    // RENDER: STUDENTS LIST
+    // ═══════════════════════════════════════════
+    function renderStudents() {
+      const fc=document.getElementById('sfClass')?.value||'';
+      const fs=document.getElementById('sfStream')?.value||'';
+      const fn=(document.getElementById('sfName')?.value||'').toLowerCase();
+      const list=Object.values(state.students).filter(s=>(!fc||s.class===fc)&&(!fs||s.stream===fs)&&(!fn||s.name?.toLowerCase().includes(fn)));
+      const el=document.getElementById('studentList');
+      if(!el) return;
+      el.innerHTML=list.length?list.map(s=>{
+        const sRes=Object.values(state.results).filter(r=>r.studentId===s.id).sort((a,b)=>b.id.localeCompare(a.id));
+        const latest=sRes[0];
+        return `<div class="stu-item">
+          <div class="stu-info">
+            <h3>${s.name} <span class="roll-tag">#${s.roll||'—'}</span></h3>
+            <p>Std ${s.class} | ${s.stream} | ${s.year}</p>
+            ${latest?`<span class="badge ${getGrade(latest.pct).c}">${latest.exam}: ${latest.pct}%</span>`:'<span class="badge badge-none">No results yet</span>'}
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+            <button class="btn btn-gold btn-sm" onclick="goEnterMarks('${s.id}')">✏️ Enter Marks</button>
+            <button class="btn btn-red btn-sm" onclick="deleteStudent('${s.id}')">🗑 Delete</button>
+          </div>
+        </div>`;
+      }).join(''):'<div class="empty">No students found. Use the Add Student form above!</div>';
+    }
+
+    // ═══════════════════════════════════════════
+    // RENDER: RESULTS LIST
+    // ═══════════════════════════════════════════
+    function renderResults() {
+      const fc=document.getElementById('rClass')?.value||'';
+      const fs=document.getElementById('rStream')?.value||'';
+      const fe=document.getElementById('rExam')?.value||'';
+      const fn=(document.getElementById('rName')?.value||'').toLowerCase();
+      const resList=Object.values(state.results).filter(r=>{
+        const stu=state.students[r.studentId]||{};
+        return(!fc||stu.class===fc)&&(!fs||stu.stream===fs)&&(!fe||r.exam===fe)&&(!fn||stu.name?.toLowerCase().includes(fn));
+      }).sort((a,b)=>b.pct-a.pct);
+      const el=document.getElementById('resultsList');
+      if(!el) return;
+      el.innerHTML=resList.length?resList.map(r=>{
+        const stu=state.students[r.studentId]||{name:'Unknown',roll:'',class:'',stream:''};
+        return `<div class="stu-item">
+          <div class="stu-info" style="flex:1">
+            <h3>${stu.name} <span class="roll-tag">#${stu.roll||'—'}</span></h3>
+            <p>Std ${stu.class} ${stu.stream} | ${r.exam}</p>
+            <span class="badge ${getGrade(r.pct).c}">${r.grade} — ${r.pct}% &nbsp;${r.passed?'<span class="pass">✓ PASS</span>':'<span class="fail">✗ FAIL</span>'}</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+            <div class="big-pct">${r.pct}%</div>
+            <div class="btn-row" style="margin-top:0">
+              <button class="btn btn-gold btn-sm" onclick="viewSlip('${r.id}')">📄 Slip</button>
+              <button class="btn btn-red btn-sm" onclick="deleteResult('${r.id}')">🗑</button>
+            </div>
+          </div>
+        </div>`;
+      }).join(''):'<div class="empty">No results matching filters.</div>';
+    }
+
+    // ═══════════════════════════════════════════
+    // RENDER: LEADERBOARD
+    // ═══════════════════════════════════════════
+    function renderLeaderboard() {
+      const fc=document.getElementById('lClass')?.value||'';
+      const fs=document.getElementById('lStream')?.value||'';
+      const fe=document.getElementById('lExam')?.value||'';
+      const resList=Object.values(state.results).filter(r=>{
+        const stu=state.students[r.studentId]||{};
+        return(!fc||stu.class===fc)&&(!fs||stu.stream===fs)&&(!fe||r.exam===fe);
+      }).sort((a,b)=>b.pct-a.pct);
+      const el=document.getElementById('leaderboardList');
+      if(!el) return;
+      el.innerHTML=resList.length?resList.map((r,i)=>{
+        const stu=state.students[r.studentId]||{name:'Unknown',class:'',stream:''};
+        const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':'#'+(i+1);
+        return `<div class="rank-card rank-${Math.min(i+1,4)}">
+          <div class="rank-num">${medal}</div>
+          <div style="flex:1">
+            <div style="font-weight:700;font-size:0.95rem">${stu.name}</div>
+            <div class="rank-sub">Std ${stu.class} ${stu.stream} · ${r.exam}</div>
+          </div>
+          <div style="text-align:right">
+            <div class="big-pct">${r.pct}%</div>
+            <span class="badge ${getGrade(r.pct).c}">${r.grade}</span>
+          </div>
+        </div>`;
+      }).join(''):'<div class="empty">No leaderboard data. Try adjusting filters.</div>';
+    }
+
+    // ═══════════════════════════════════════════
+    // RENDER: APPROVALS TAB
+    // ═══════════════════════════════════════════
+    function renderApprovalsTab() {
+      const pEl=document.getElementById('pendingList');
+      if(pEl){
+        const list=Object.entries(state.pendingRequests);
+        const badge=document.getElementById('pendingBadge');
+        if(badge){badge.textContent=list.length;badge.style.display=list.length?'inline-block':'none';}
+        pEl.innerHTML=list.length?list.map(([key,p])=>`
+          <div class="stu-item">
+            <div class="stu-info"><h3>${p.name}</h3><p>${p.phone} | Std ${p.cls} ${p.stream}</p><span class="badge badge-none">Pending</span></div>
+            <div class="btn-row" style="margin-top:0">
+              <button class="btn btn-green btn-sm" onclick="approveReq('${key}')">✔ Approve</button>
+              <button class="btn btn-red btn-sm" onclick="rejectReq('${key}')">✕ Reject</button>
+            </div>
+          </div>`).join(''):'<div class="empty">No pending approvals.</div>';
+      }
+      const sEl=document.getElementById('portalStudentList');
+      if(sEl){
+        const list=Object.entries(state.portalStudents);
+        sEl.innerHTML=list.length?list.map(([key,s])=>`
+          <div class="stu-item">
+            <div class="stu-info" style="display:flex;align-items:center;gap:12px">
+              ${s.photo?`<img src="${s.photo}" class="avatar-sm" style="filter:${s.avatarFilter||''}"/>`:`<div class="avatar-sm avatar-initial">${s.name.charAt(0)}</div>`}
+              <div><h3>${s.name}</h3><p>${s.phone} | Std ${s.cls} ${s.stream}</p></div>
+            </div>
+            <button class="btn btn-red btn-sm" onclick="removePortalStu('${key}')">Revoke Access</button>
+          </div>`).join(''):'<div class="empty">No approved portal students yet.</div>';
+      }
+      const lEl=document.getElementById('lectureAdminList');
+      if(lEl){
+        const list=Object.entries(state.lectures).sort((a,b)=>b[1].uploadedAt-a[1].uploadedAt);
+        lEl.innerHTML=list.length?list.map(([id,l])=>`
+          <div class="stu-item">
+            <div class="stu-info"><h3>📄 ${l.name}</h3><p>Std ${l.cls} · ${l.subject}</p></div>
+            <button class="btn btn-red btn-sm" onclick="removeLectureAdmin('${id}')">🗑 Delete</button>
+          </div>`).join(''):'<div class="empty">No lecture files uploaded yet.</div>';
+      }
+    }
+
+    function renderAll() {
+      renderDashboard(); renderStudents(); renderResults(); renderLeaderboard(); filterStudentsForMarks();
+    }
+
+    // ═══════════════════════════════════════════
+    // RESULT SLIP
+    // ═══════════════════════════════════════════
+    window.viewSlip = function(rid) {
+      const r=state.results[rid]; if(!r) return;
+      const stu=state.students[r.studentId]||{name:'Unknown',roll:'',class:'',stream:'',year:'2024-25'};
+      currentSlipId=rid;
+      document.getElementById('slipContent').innerHTML=`
+        <div class="slip" id="slipPrint">
+          <div class="slip-header">
+            <img src="${logoDataURL}" class="slip-logo" alt="Elite"/>
+            <div class="slip-title">ELITE EDUCATION</div>
+            <div class="slip-tagline">Excellence in Education &nbsp;|&nbsp; Ahmedabad, Gujarat</div>
+            <div class="slip-exam">${r.exam.toUpperCase()} &nbsp;—&nbsp; ${stu.year||'2024-25'}</div>
+          </div>
+          <div class="slip-student">
+            <div><span>Student: </span><b>${stu.name}</b></div>
+            <div><span>Roll No: </span><b>${stu.roll||'—'}</b></div>
+            <div><span>Class: </span><b>Std ${stu.class} — ${stu.stream}</b></div>
+            <div><span>Date: </span><b>${r.date}</b></div>
+          </div>
+          <table class="slip-table">
+            <thead><tr><th>#</th><th>SUBJECT</th><th>OBTAINED</th><th>MAX</th><th>%</th><th>GRADE</th></tr></thead>
+            <tbody>${r.subjects.map((sub,i)=>{const sp=Math.round((sub.obtained/sub.max)*100);return`<tr><td>${i+1}</td><td style="text-align:left;font-weight:600">${sub.name}</td><td>${sub.obtained}</td><td>${sub.max}</td><td>${sp}%</td><td><b>${getGrade(sp).g}</b></td></tr>`;}).join('')}</tbody>
+          </table>
+          <div class="slip-total">
+            <span>TOTAL: ${r.totalObt} / ${r.totalMax}</span>
+            <span>PERCENTAGE: ${r.pct}%</span>
+            <span class="${r.passed?'pass':'fail'}">${r.passed?'✅ PASS':'❌ FAIL'}</span>
+          </div>
+          <div class="slip-bottom">
+            <div class="slip-grade-box"><div style="font-size:.65rem;color:#666;font-weight:700;margin-bottom:3px">GRADE</div><div class="slip-grade-big">${r.grade}</div></div>
+            <div class="slip-remark"><b style="color:#060d1a">Remark:</b> ${r.remark||'Keep up the great work!'}<br/>${r.teacher?`<br/><b style="color:#555">Entered by:</b> ${r.teacher}`:''}</div>
+          </div>
+          <div class="slip-footer">Computer-generated result slip &nbsp;|&nbsp; Elite Education, Ahmedabad &nbsp;|&nbsp; Not valid without institute seal</div>
+        </div>`;
+      document.getElementById('imgLoadingMsg').innerHTML='';
+      document.getElementById('slipModal').classList.add('show');
+    };
+    window.closeModal=()=>document.getElementById('slipModal').classList.remove('show');
+    window.printSlip=()=>{const el=document.getElementById('slipPrint');if(!el)return;document.getElementById('printArea').innerHTML=el.outerHTML;window.print();};
+    window.downloadImage=async function(){
+      const el=document.getElementById('slipPrint');if(!el){showToast('No slip!',true);return;}
+      const msgEl=document.getElementById('imgLoadingMsg');
+      msgEl.innerHTML='<div class="img-loading"><span class="spin"></span> Generating image...</div>';
+      try{
+        const canvas=await html2canvas(el,{scale:2.5,useCORS:true,backgroundColor:'#ffffff',logging:false});
+        const r=state.results[currentSlipId];
+        const stu=state.students[r?.studentId]||{name:'student'};
+        const link=document.createElement('a');link.download=`${stu.name.replace(/\s+/g,'_')}_result.png`;link.href=canvas.toDataURL('image/png');link.click();
+        msgEl.innerHTML=''; showToast('Image downloaded!');
+      }catch(e){msgEl.innerHTML='';showToast('Image export failed!',true);}
+    };
+    window.shareWhatsApp=function(){
+      const r=state.results[currentSlipId];if(!r)return;
+      const stu=state.students[r.studentId]||{name:'Student',roll:'',class:'',stream:'',year:''};
+      const msg=`🎓 *ELITE EDUCATION — Result Slip*\n\n👤 *Student:* ${stu.name}${stu.roll?' (#'+stu.roll+')':''}\n📚 *Class:* Std ${stu.class} — ${stu.stream}\n📝 *Exam:* ${r.exam} (${stu.year})\n\n${r.subjects.map(s=>`• ${s.name}: ${s.obtained}/${s.max} (${Math.round((s.obtained/s.max)*100)}%)`).join('\n')}\n\n📊 *Total:* ${r.totalObt}/${r.totalMax}\n📈 *Percentage:* ${r.pct}%\n🏅 *Grade:* ${r.grade}\n${r.passed?'✅ *RESULT: PASS*':'❌ *RESULT: FAIL*'}${r.remark?'\n💬 '+r.remark:''}\n\n_Elite Education, Ahmedabad_`;
+      const phone=stu.phone?stu.phone.replace(/\D/g,''):'';
+      window.open('https://wa.me/'+(phone||'')+'?text='+encodeURIComponent(msg),'_blank');
+    };
+    window.deleteResult=async function(id){if(!confirm('Delete this result?'))return;await remove(ref(db,'results/'+id));showToast('Result deleted.');};
+
+    // ═══════════════════════════════════════════
+    // PORTAL APPROVALS
+    // ═══════════════════════════════════════════
+    const PORTAL_URL='https://eliteedudash.netlify.app/portal.html';
+    window.approveReq=async function(key){
+      const req=state.pendingRequests[key];
+      await set(ref(db,'portalStudents/'+key),{phone:req.phone,name:req.name,cls:req.cls,stream:req.stream,photo:null,avatarFilter:null,approvedAt:Date.now()});
+      await remove(ref(db,'pendingRequests/'+key));
+      showToast('Student approved ✅');
+      if(req){const msg=`🎓 *Welcome to Elite Education!*\n\nHi ${req.name}, your student portal access has been approved ✅\n\nLogin: ${PORTAL_URL}\n\n_Elite Education, Ahmedabad_`;window.open('https://wa.me/'+req.phone.replace(/\D/g,'')+'?text='+encodeURIComponent(msg),'_blank');}
+    };
+    window.rejectReq=async function(key){await remove(ref(db,'pendingRequests/'+key));showToast('Request rejected.');};
+    window.removePortalStu=async function(key){if(!confirm('Revoke portal access?'))return;await remove(ref(db,'portalStudents/'+key));showToast('Access revoked.');};
+    window.sharePortalLink=function(){
+      const msg=`🎓 *Elite Education — Student Portal*\n\nAccess results, study notes & more!\n\n👉 ${PORTAL_URL}\n\n_Elite Education, Ahmedabad_`;
+      window.open('https://wa.me/?text='+encodeURIComponent(msg),'_blank');
+    };
+
+    // ═══════════════════════════════════════════
+    // LECTURE UPLOAD
+    // ═══════════════════════════════════════════
+    window.handleLectureUpload=function(input){
+      const file=input.files[0];if(!file)return;
+      const cls=document.getElementById('lecClassSelect').value;
+      const subject=document.getElementById('lecSubjectInput').value.trim();
+      if(!subject){showToast('Enter subject first!',true);return;}
+      const reader=new FileReader();
+      reader.onload=async function(e){
+        const id='lec_'+Date.now();
+        await set(ref(db,'lectures/'+id),{name:file.name,cls,subject,data:e.target.result,uploadedAt:Date.now()});
+        showToast('Lecture uploaded!');
+        document.getElementById('lecSubjectInput').value='';
+        input.value='';
+      };
+      reader.readAsDataURL(file);
+    };
+    window.removeLectureAdmin=async function(id){if(!confirm('Delete this lecture?'))return;await remove(ref(db,'lectures/'+id));showToast('Lecture deleted.');};
+
+    // ═══════════════════════════════════════════
+    // BULK MARKS
+    // ═══════════════════════════════════════════
+    window.loadBulkRoster=function(){
+      const testName=document.getElementById('bulkTestName').value.trim();
+      const subject=document.getElementById('bulkSubject').value.trim();
+      const maxMarks=parseInt(document.getElementById('bulkMaxMarks').value)||100;
+      const cls=document.getElementById('bulkClassSelect').value;
+      if(!testName||!subject){showToast('Enter test name & subject!',true);return;}
+      const roster=Object.entries(state.portalStudents).filter(([k,s])=>s.cls===cls);
+      if(!roster.length){showToast('No approved portal students in this class!',true);return;}
+      bulkTestMeta={testName,subject,maxMarks,cls};
+      bulkRows=roster.map(([key,s])=>({key,name:s.name}));
+      document.getElementById('bulkGridArea').innerHTML=`
+        <p class="section-lbl">${testName} · ${subject} · Max ${maxMarks}</p>
+        ${bulkRows.map(r=>`
+          <div class="bulk-roster-row">
+            <span style="flex:1;font-size:0.85rem;font-weight:600">${r.name}</span>
+            <input type="number" class="bulk-score" data-key="${r.key}" placeholder="Score" min="0" max="${maxMarks}" style="width:100px;margin-bottom:0"/>
+          </div>`).join('')}
+        <button class="btn btn-gold" style="margin-top:12px;width:100%" onclick="saveBulkMarks()">💾 Save All Marks</button>`;
+    };
+    window.saveBulkMarks=async function(){
+      const inputs=document.querySelectorAll('.bulk-score');
+      const entries=[];
+      inputs.forEach(inp=>{
+        const v=inp.value;
+        if(v!==''&&!isNaN(parseFloat(v))){
+          const key=inp.getAttribute('data-key');
+          entries.push({id:'pm_'+Date.now()+'_'+key,data:{phoneKey:key,testName:bulkTestMeta.testName,subject:bulkTestMeta.subject,cls:bulkTestMeta.cls,score:parseFloat(v),maxMarks:bulkTestMeta.maxMarks,date:Date.now()}});
+        }
+      });
+      if(!entries.length){showToast('Enter at least one score!',true);return;}
+      for(const e of entries) await set(ref(db,'portalMarks/'+e.id),e.data);
+      showToast(`✅ Saved marks for ${entries.length} students!`);
+      document.getElementById('bulkGridArea').innerHTML='';
+      document.getElementById('bulkTestName').value='';
+      document.getElementById('bulkSubject').value='';
+    };
+
+    // ═══════════════════════════════════════════
+    // DOM READY
+    // ═══════════════════════════════════════════
+    document.addEventListener('DOMContentLoaded', ()=>{
+      initLogo();
+      initFirebase();
+      setTimeout(init3DScene, 200);
+      ['sfClass','sfStream'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderStudents));
+      document.getElementById('sfName')?.addEventListener('input',renderStudents);
+      ['rClass','rStream','rExam'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderResults));
+      document.getElementById('rName')?.addEventListener('input',renderResults);
+      ['lClass','lStream','lExam'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderLeaderboard));
+
+      // Staff sign-in with Enter key
+      document.getElementById('portalAdminCode')?.addEventListener('keydown', e=>{if(e.key==='Enter') tryAdminLogin();});
+    });
+  </script>
+
+  <style>
+    /* ── Google Fonts fallback if CDN unavailable ── */
+    :root {
+      --navy: #060d1a; --navy2: #0d192d; --navy3: #112240;
+      --gold: #d4af37; --gold2: #ffd700;
+      --gold-grad: linear-gradient(135deg,#c5a028,#f3d060,#ffd700);
+      --white: #f5f6f8; --gray: #8f9cae; --gray2: #4b586e;
+      --green: #2ecc71; --red: #e74c3c; --blue: #3498db;
+      --glass: rgba(13,25,45,0.65); --glass-b: rgba(212,175,55,0.18);
+      --r-sm:8px; --r-md:14px; --r-lg:24px;
+      --ease: cubic-bezier(0.25,0.8,0.25,1);
+    }
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{font-family:'Inter',system-ui,sans-serif;background:radial-gradient(circle at 50% 0%,#0d1e36,var(--navy) 70%);color:var(--white);min-height:100vh;overflow-x:hidden;}
+    h1,h2,h3,h4{font-family:'Outfit',system-ui,sans-serif;letter-spacing:0.3px;}
+    ::-webkit-scrollbar{width:6px;height:6px;}
+    ::-webkit-scrollbar-track{background:var(--navy);}
+    ::-webkit-scrollbar-thumb{background:var(--navy2);border-radius:10px;}
+    ::-webkit-scrollbar-thumb:hover{background:var(--gold);}
+
+    /* ── LOADER ── */
+    #loader{position:fixed;inset:0;background:rgba(6,13,26,.97);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;backdrop-filter:blur(10px);}
+    .loader-spin{width:56px;height:56px;border:3px solid rgba(212,175,55,.12);border-top-color:var(--gold);border-radius:50%;animation:spin .9s linear infinite;box-shadow:0 0 16px rgba(212,175,55,.12);}
+    .loader-text{color:var(--gold2);font-family:'Outfit',sans-serif;font-size:1rem;font-weight:600;letter-spacing:3px;animation:pulse-t 1.8s infinite;}
+
+    /* ── HEADER ── */
+    .header{background:rgba(6,13,26,.88);border-bottom:1px solid var(--gold);padding:14px 28px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:100;backdrop-filter:blur(16px);box-shadow:0 4px 24px rgba(0,0,0,.4);}
+    .logo-img{width:48px;height:48px;object-fit:contain;border-radius:8px;border:1.5px solid rgba(212,175,55,.5);}
+    .header-text h1{font-size:1.4rem;font-weight:900;background:var(--gold-grad);-webkit-background-clip:text;-webkit-text-fill-color:transparent;letter-spacing:2px;}
+    .header-text p{font-size:.67rem;color:var(--gray);letter-spacing:1.5px;text-transform:uppercase;margin-top:2px;font-weight:600;}
+    .sync-dot{width:10px;height:10px;border-radius:50%;background:var(--green);margin-left:auto;box-shadow:0 0 10px var(--green);animation:pulse-dot 2s infinite;}
+
+    /* ── LANDING ── */
+    .landing-grid{display:grid;grid-template-columns:1.2fr .85fr;gap:32px;align-items:center;padding:44px 32px 32px;}
+    .hero-subtitle{font-size:.72rem;color:var(--gold);letter-spacing:2px;font-weight:700;text-transform:uppercase;margin-bottom:12px;}
+    .hero-h2{font-size:2.3rem;font-weight:900;line-height:1.15;margin-bottom:14px;font-family:'Outfit',sans-serif;}
+    .hero-desc{color:var(--gray);font-size:.9rem;line-height:1.65;margin-bottom:22px;}
+    .hero-btns{display:flex;gap:12px;flex-wrap:wrap;}
+    .threejs-wrap{border-radius:var(--r-lg);background:rgba(13,25,45,.45);border:1px solid var(--glass-b);overflow:hidden;height:340px;position:relative;}
+    #threejs-container{width:100%;height:100%;}
+    .threejs-caption{position:absolute;bottom:12px;left:0;right:0;text-align:center;font-size:.62rem;color:var(--gray2);letter-spacing:1px;text-transform:uppercase;pointer-events:none;}
+    .gradient-text{background:linear-gradient(90deg,#d4af37,#ffd700,#ffea85,#d4af37);background-size:300%;-webkit-background-clip:text;-webkit-text-fill-color:transparent;animation:grad-scroll 5s linear infinite;}
+    @keyframes grad-scroll{0%{background-position:0%}100%{background-position:300%}}
+
+    /* ── FEATURE CARDS 3D FLIP ── */
+    .features-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;padding:0 32px 48px;}
+    .feat-flipper{perspective:900px;height:190px;cursor:pointer;}
+    .feat-inner{position:relative;width:100%;height:100%;transition:transform .8s cubic-bezier(.175,.885,.32,1.275);transform-style:preserve-3d;}
+    .feat-flipper:hover .feat-inner{transform:rotateY(180deg);}
+    .feat-front,.feat-back{position:absolute;width:100%;height:100%;backface-visibility:hidden;border-radius:var(--r-md);padding:20px;border:1px solid var(--glass-b);background:var(--glass);backdrop-filter:blur(10px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.35);}
+    .feat-back{transform:rotateY(180deg);border-color:var(--gold);background:linear-gradient(135deg,var(--navy2),rgba(20,35,60,.96));}
+    .feat-icon{font-size:2rem;margin-bottom:10px;}
+    .feat-title{font-family:'Outfit',sans-serif;font-size:.9rem;font-weight:700;color:var(--gold2);margin-bottom:5px;}
+    .feat-desc{font-size:.7rem;color:var(--gray);line-height:1.4;}
+    .feat-back p{font-size:.72rem;line-height:1.55;color:var(--white);opacity:.9;}
+
+    /* ── STAFF LOGIN MODAL ── */
+    .modal-overlay{display:none;position:fixed;inset:0;background:rgba(3,7,15,.85);z-index:200;padding:20px;backdrop-filter:blur(14px);align-items:center;justify-content:center;}
+    .modal-overlay.show{display:flex;}
+    .modal{background:var(--navy2);border:1px solid var(--gold);border-radius:var(--r-lg);padding:26px;width:100%;max-width:720px;margin:auto;box-shadow:0 20px 50px rgba(0,0,0,.7),0 0 30px rgba(212,175,55,.08);animation:modal-enter .35s var(--ease);}
+    .modal-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;padding-bottom:12px;border-bottom:1px solid rgba(212,175,55,.15);}
+    .modal-title{font-size:1.1rem;font-weight:800;color:var(--gold2);font-family:'Outfit',sans-serif;}
+    .close-btn{background:none;border:none;color:var(--gray);font-size:1.6rem;cursor:pointer;transition:color .2s;}
+    .close-btn:hover{color:var(--red);}
+
+    /* ── ADMIN CONSOLE ── */
+    .tabs{display:flex;background:rgba(13,25,45,.9);border-bottom:1px solid rgba(212,175,55,.18);overflow-x:auto;padding:0 20px;position:sticky;top:77px;z-index:99;}
+    .tab{padding:15px 18px;font-size:.8rem;font-weight:600;cursor:pointer;color:var(--gray);border-bottom:3px solid transparent;white-space:nowrap;transition:all .2s;font-family:'Outfit',sans-serif;text-transform:uppercase;letter-spacing:.5px;}
+    .tab.active{color:var(--gold2);border-bottom-color:var(--gold);text-shadow:0 0 10px rgba(212,175,55,.25);}
+    .tab:hover{color:var(--white);}
+    .tab-badge{background:var(--red);color:#fff;font-size:.62rem;padding:2px 7px;border-radius:10px;margin-left:5px;font-weight:700;box-shadow:0 0 8px rgba(231,76,60,.45);}
+    .page{display:none;animation:fade-in .3s var(--ease);}
+    .page.active{display:block;}
+    .console-wrap{max-width:820px;margin:0 auto;padding:24px 20px;}
+
+    /* ── CARDS ── */
+    .card{background:var(--glass);border:1px solid var(--glass-b);border-radius:var(--r-md);padding:22px;margin-bottom:18px;box-shadow:0 8px 28px rgba(0,0,0,.4);backdrop-filter:blur(12px);transition:border-color .2s,box-shadow .3s;}
+    .card:hover{border-color:rgba(212,175,55,.35);box-shadow:0 12px 35px rgba(212,175,55,.06),0 5px 15px rgba(0,0,0,.4);}
+    .card-title{font-family:'Outfit',sans-serif;font-size:1.05rem;font-weight:700;color:var(--gold2);margin-bottom:16px;display:flex;align-items:center;gap:9px;text-transform:uppercase;letter-spacing:.8px;}
+
+    /* ── INPUTS ── */
+    label{font-size:.7rem;color:var(--gray);display:block;margin-bottom:5px;font-weight:700;letter-spacing:1px;text-transform:uppercase;}
+    input,select,textarea{width:100%;padding:11px 14px;border-radius:var(--r-sm);border:1px solid rgba(212,175,55,.18);background:rgba(255,255,255,.03);color:var(--white);font-size:.88rem;margin-bottom:12px;outline:none;transition:border-color .2s,box-shadow .2s;font-family:inherit;}
+    input:focus,select:focus,textarea:focus{border-color:var(--gold);background:rgba(255,255,255,.06);box-shadow:0 0 10px rgba(212,175,55,.14);}
+    select option{background:var(--navy2);color:var(--white);}
+    .row2{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+    .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;}
+
+    /* ── BUTTONS ── */
+    .btn{padding:11px 22px;border-radius:var(--r-sm);font-size:.85rem;font-weight:700;cursor:pointer;border:none;transition:all .2s;letter-spacing:.4px;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-family:'Outfit',sans-serif;text-transform:uppercase;text-decoration:none;}
+    .btn-gold{background:var(--gold-grad);color:#060d1a;box-shadow:0 4px 14px rgba(212,175,55,.22);}
+    .btn-gold:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(212,175,55,.38);}
+    .btn-outline{background:transparent;border:1.5px solid var(--gold);color:var(--gold);}
+    .btn-outline:hover{background:rgba(212,175,55,.08);transform:translateY(-1px);}
+    .btn-red{background:var(--red);color:#fff;box-shadow:0 4px 12px rgba(231,76,60,.3);}
+    .btn-red:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(231,76,60,.5);}
+    .btn-green{background:var(--green);color:#fff;box-shadow:0 4px 12px rgba(46,204,113,.3);}
+    .btn-green:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(46,204,113,.5);}
+    .btn-blue{background:var(--blue);color:#fff;box-shadow:0 4px 12px rgba(52,152,219,.3);}
+    .btn-blue:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(52,152,219,.5);}
+    .btn-sm{padding:7px 14px;font-size:.74rem;border-radius:6px;}
+    .btn-row{display:flex;gap:9px;flex-wrap:wrap;margin-top:10px;}
+
+    /* ── STUDENT ITEMS ── */
+    .stu-item{background:rgba(255,255,255,.025);border:1px solid rgba(212,175,55,.1);border-radius:var(--r-sm);padding:13px 16px;margin-bottom:9px;display:flex;justify-content:space-between;align-items:center;transition:all .2s;cursor:default;}
+    .stu-item:hover{background:rgba(255,255,255,.04);border-color:rgba(212,175,55,.3);transform:translateX(3px);}
+    .stu-info h3{font-size:.92rem;font-weight:700;}
+    .stu-info p{font-size:.73rem;color:var(--gray);margin-top:3px;}
+    .roll-tag{color:var(--gray);font-weight:400;font-size:.74rem;margin-left:4px;}
+    .badge{padding:3px 10px;border-radius:20px;font-size:.68rem;font-weight:700;display:inline-block;margin-top:5px;text-transform:uppercase;letter-spacing:.4px;font-family:'Outfit',sans-serif;}
+    .badge-a{background:rgba(46,204,113,.12);color:#58d68d;border:1px solid rgba(46,204,113,.28);}
+    .badge-b{background:rgba(52,152,219,.12);color:#5dade2;border:1px solid rgba(52,152,219,.28);}
+    .badge-c{background:rgba(243,156,18,.12);color:#f5b041;border:1px solid rgba(243,156,18,.28);}
+    .badge-d{background:rgba(231,76,60,.12);color:#ec7063;border:1px solid rgba(231,76,60,.28);}
+    .badge-none{background:rgba(143,156,174,.1);color:var(--gray);border:1px solid rgba(143,156,174,.2);}
+    .big-pct{font-size:1.2rem;font-weight:900;color:var(--gold2);}
+    .result-meta{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:3px;}
+    .date-tag{font-size:.65rem;color:var(--gray);margin-top:2px;}
+    .pass{color:var(--green);font-weight:700;}
+    .fail{color:var(--red);font-weight:700;}
+
+    /* ── STATS ── */
+    .stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px;}
+    .stat-box{background:rgba(212,175,55,.04);border:1px solid rgba(212,175,55,.14);border-radius:var(--r-md);padding:16px;text-align:center;transition:transform .2s,border-color .2s;backdrop-filter:blur(8px);}
+    .stat-box:hover{transform:translateY(-3px);border-color:rgba(212,175,55,.3);}
+    .stat-num{font-family:'Outfit',sans-serif;font-size:1.75rem;font-weight:900;color:var(--gold2);}
+    .stat-label{font-size:.64rem;font-weight:700;color:var(--gray);margin-top:4px;letter-spacing:1px;text-transform:uppercase;}
+
+    /* ── FILTER ROW ── */
+    .filter-row{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:18px;}
+    .filter-row select,.filter-row input{margin-bottom:0;width:auto;flex:1;min-width:110px;}
+
+    /* ── LEADERBOARD ── */
+    .rank-card{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:var(--r-md);margin-bottom:8px;background:rgba(255,255,255,.02);border:1px solid rgba(212,175,55,.1);transition:transform .2s;}
+    .rank-card:hover{transform:scale(1.01);}
+    .rank-1{border-color:#ffd700;background:linear-gradient(135deg,rgba(255,215,0,.05),rgba(6,13,26,.2));}
+    .rank-2{border-color:#c0c0c0;background:linear-gradient(135deg,rgba(192,192,192,.05),rgba(6,13,26,.2));}
+    .rank-3{border-color:#cd7f32;background:linear-gradient(135deg,rgba(205,127,50,.05),rgba(6,13,26,.2));}
+    .rank-num{font-family:'Outfit',sans-serif;font-size:1.4rem;font-weight:900;min-width:36px;text-align:center;}
+    .rank-1 .rank-num{color:#ffd700;text-shadow:0 0 8px rgba(255,215,0,.35);}
+    .rank-2 .rank-num{color:#c0c0c0;}
+    .rank-3 .rank-num{color:#cd7f32;}
+    .rank-sub{font-size:.72rem;color:var(--gray);margin-top:2px;}
+
+    /* ── MARKS TABLE ── */
+    .subj-table{width:100%;border-collapse:collapse;margin-top:8px;}
+    .subj-table th{background:rgba(212,175,55,.08);color:var(--gold2);font-family:'Outfit',sans-serif;font-size:.7rem;font-weight:700;padding:10px 12px;text-align:left;text-transform:uppercase;letter-spacing:.5px;}
+    .subj-table td{padding:7px 12px;border-bottom:1px solid rgba(255,255,255,.04);}
+    .subj-table input{margin-bottom:0;padding:8px 10px;font-size:.82rem;}
+
+    /* ── SECTION LABEL ── */
+    .section-lbl{font-family:'Outfit',sans-serif;font-size:.7rem;color:var(--gold2);text-transform:uppercase;letter-spacing:1px;font-weight:700;margin:16px 0 8px;}
+
+    /* ── EMPTY STATE ── */
+    .empty{text-align:center;padding:38px 20px;color:var(--gray);font-size:.88rem;border:1px dashed rgba(212,175,55,.12);border-radius:var(--r-md);background:rgba(255,255,255,.01);}
+
+    /* ── BULK ROSTER ── */
+    .bulk-roster-row{display:flex;align-items:center;gap:12px;margin-bottom:7px;background:rgba(255,255,255,.02);padding:8px 12px;border-radius:6px;border:1px solid rgba(255,255,255,.04);}
+    .bulk-roster-row:hover{border-color:rgba(212,175,55,.2);}
+
+    /* ── AVATAR SMALL ── */
+    .avatar-sm{width:42px;height:42px;border-radius:50%;object-fit:cover;border:1.5px solid rgba(212,175,55,.4);flex-shrink:0;}
+    .avatar-initial{display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1rem;color:var(--gold2);background:rgba(212,175,55,.1);}
+
+    /* ── RESULT SLIP ── */
+    .slip{background:#fff;color:#111;border-radius:var(--r-md);padding:26px;font-family:'Inter',sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.3);}
+    .slip-header{text-align:center;border-bottom:3px double #d4af37;padding-bottom:14px;margin-bottom:16px;}
+    .slip-logo{width:66px;height:66px;object-fit:contain;margin-bottom:6px;}
+    .slip-title{font-family:'Outfit',sans-serif;font-size:1.45rem;font-weight:900;color:#060d1a;letter-spacing:3px;}
+    .slip-tagline{font-size:.7rem;color:#555;margin-top:3px;text-transform:uppercase;letter-spacing:1px;}
+    .slip-exam{background:#060d1a;color:#d4af37;padding:5px 18px;border-radius:20px;font-family:'Outfit',sans-serif;font-size:.78rem;font-weight:700;display:inline-block;margin:9px 0;}
+    .slip-student{display:grid;grid-template-columns:1fr 1fr;gap:7px;font-size:.8rem;margin-bottom:13px;background:#f4f6f9;padding:12px;border-radius:8px;border-left:4px solid #060d1a;}
+    .slip-student span{color:#666;} .slip-student b{color:#111;}
+    .slip-table{width:100%;border-collapse:collapse;font-size:.8rem;margin-bottom:13px;}
+    .slip-table th{background:#060d1a;color:#d4af37;padding:9px;text-align:center;font-family:'Outfit',sans-serif;font-size:.72rem;}
+    .slip-table td{padding:7px 9px;border-bottom:1px solid #e2e8f0;text-align:center;}
+    .slip-table tr:nth-child(even) td{background:#f8fafc;}
+    .slip-total{background:#060d1a;color:#fff;display:flex;justify-content:space-between;padding:11px 16px;border-radius:8px;font-weight:700;font-size:.85rem;margin-bottom:13px;font-family:'Outfit',sans-serif;}
+    .slip-bottom{display:flex;gap:13px;margin-bottom:13px;}
+    .slip-grade-box{text-align:center;padding:12px 16px;border:2px solid #d4af37;border-radius:8px;min-width:88px;display:flex;flex-direction:column;justify-content:center;}
+    .slip-grade-big{font-family:'Outfit',sans-serif;font-size:2.4rem;font-weight:900;color:#060d1a;line-height:1.1;}
+    .slip-remark{flex:3;background:#f4f6f9;border-radius:8px;padding:13px;font-size:.8rem;border-left:4px solid #d4af37;}
+    .slip-footer{text-align:center;font-size:.68rem;color:#718096;border-top:1px solid #e2e8f0;padding-top:10px;}
+
+    /* ── TOAST ── */
+    .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(100px);background:var(--green);color:#060d1a;padding:11px 28px;border-radius:50px;font-weight:700;font-size:.88rem;z-index:1000;transition:transform .4s cubic-bezier(.175,.885,.32,1.275);box-shadow:0 10px 25px rgba(0,0,0,.5),0 0 20px rgba(46,204,113,.3);display:flex;align-items:center;gap:9px;}
+    .toast.show{transform:translateX(-50%) translateY(0);}
+    .toast.error{background:var(--red);color:#fff;box-shadow:0 10px 25px rgba(0,0,0,.5),0 0 20px rgba(231,76,60,.3);}
+    .img-loading{text-align:center;padding:20px;color:var(--gold2);font-weight:600;}
+    .spin{display:inline-block;width:22px;height:22px;border:3px solid rgba(212,175,55,.2);border-top-color:var(--gold);border-radius:50%;animation:spin .8s linear infinite;vertical-align:middle;margin-right:7px;}
+
+    /* ── PRINT ── */
+    @media print{body>*:not(#printArea){display:none!important;}#printArea{display:block!important;background:#fff;}.slip{box-shadow:none;border-radius:0;}}
+    #printArea{display:none;}
+
+    /* ── RESPONSIVE ── */
+    @media(max-width:768px){
+      .landing-grid,.features-grid{grid-template-columns:1fr;gap:20px;padding:20px 16px;}
+      .stats-grid{grid-template-columns:1fr 1fr;}
+      .row2,.row3{grid-template-columns:1fr;}
+      .tabs{top:71px;}
+    }
+
+    /* ── ANIMATIONS ── */
+    @keyframes spin{to{transform:rotate(360deg);}}
+    @keyframes pulse-dot{0%,100%{transform:scale(1);opacity:1;}50%{transform:scale(1.2);opacity:.5;}}
+    @keyframes pulse-t{0%,100%{opacity:.8;}50%{opacity:.35;}}
+    @keyframes fade-in{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
+    @keyframes modal-enter{from{opacity:0;transform:scale(.95) translateY(-18px);}to{opacity:1;transform:scale(1) translateY(0);}}
+    @keyframes float{0%,100%{transform:translateY(0);}50%{transform:translateY(-8px);}}
+  </style>
+</head>
+<body>
+
+  <!-- LOADER -->
+  <div id="loader">
+    <div class="loader-spin"></div>
+    <div class="loader-text">CONNECTING TO ELITE ECOSYSTEM...</div>
+  </div>
+
+  <!-- GLOBAL HEADER (always visible) -->
+  <div class="header">
+    <img id="logoImg" class="logo-img" alt="Elite Logo"/>
+    <div class="header-text">
+      <h1>ELITE ACADEMY</h1>
+      <p>Result Management &amp; Academic Portal</p>
+    </div>
+    <div class="sync-dot" title="Live sync active"></div>
+  </div>
+
+  <!-- ══════════════════════════════════════
+       LANDING PAGE
+  ══════════════════════════════════════ -->
+  <div id="landingScreen">
+
+    <!-- Hero Section -->
+    <div class="landing-grid">
+      <div>
+        <div class="hero-subtitle">Welcome to Elite Academy</div>
+        <h2 class="hero-h2">Academics Powered by <span class="gradient-text">3D Analytics</span> &amp; Insights</h2>
+        <p class="hero-desc">A comprehensive educational result-management ecosystem built for educators, students, and parents — featuring live grade tracking, lecture vault distribution, real-time class leaderboards, and WhatsApp integration.</p>
+        <div class="hero-btns">
+          <a href="portal.html" class="btn btn-gold">🎓 Student Portal Login</a>
+          <button class="btn btn-outline" onclick="document.getElementById('staffModal').classList.add('show')">🔑 Staff Sign-In</button>
+        </div>
+      </div>
+
+      <div class="threejs-wrap" style="animation:float 6s ease-in-out infinite;">
+        <div id="threejs-container"></div>
+        <div class="threejs-caption">Interactive 3D Core — Move your mouse</div>
+      </div>
+    </div>
+
+    <!-- 3D Flip Feature Cards -->
+    <div class="features-grid">
+      <div class="feat-flipper">
+        <div class="feat-inner">
+          <div class="feat-front">
+            <div class="feat-icon">📊</div>
+            <div class="feat-title">Live Analytics Dashboard</div>
+            <div class="feat-desc">Real-time student rankings, class averages, and performance heatmaps.</div>
+          </div>
+          <div class="feat-back">
+            <div class="feat-title" style="margin-bottom:10px">How it works</div>
+            <p>Every marks entry instantly re-calculates class averages, percentages, and leaderboard positions — powered by Firebase real-time sync.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="feat-flipper">
+        <div class="feat-inner">
+          <div class="feat-front">
+            <div class="feat-icon">📲</div>
+            <div class="feat-title">WhatsApp Integration</div>
+            <div class="feat-desc">Send beautiful result slips directly to parents with one tap.</div>
+          </div>
+          <div class="feat-back">
+            <div class="feat-title" style="margin-bottom:10px">Direct Delivery</div>
+            <p>Generate high-resolution PNG result slips and broadcast them to parents via WhatsApp — no third-party app needed.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="feat-flipper">
+        <div class="feat-inner">
+          <div class="feat-front">
+            <div class="feat-icon">📁</div>
+            <div class="feat-title">Lecture Vault</div>
+            <div class="feat-desc">Upload study PDFs directly to class-specific student dashboards.</div>
+          </div>
+          <div class="feat-back">
+            <div class="feat-title" style="margin-bottom:10px">Smart Distribution</div>
+            <p>Upload notes per class. Students find their materials automatically on their personal portals — no WhatsApp groups needed.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Staff Login Modal -->
+    <div class="modal-overlay" id="staffModal">
+      <div class="modal" style="max-width:380px">
+        <div class="modal-header">
+          <span class="modal-title">🔐 Staff Sign-In</span>
+          <button class="close-btn" onclick="document.getElementById('staffModal').classList.remove('show')">✕</button>
+        </div>
+        <p style="font-size:.76rem;color:var(--gray);margin-bottom:16px">Enter your staff access code to open the result-management console.</p>
+        <label>Staff Access Code</label>
+        <input type="password" id="portalAdminCode" placeholder="••••••••" style="margin-bottom:16px"/>
+        <button class="btn btn-gold" style="width:100%" onclick="tryAdminLogin(); document.getElementById('staffModal').classList.remove('show')">Unlock Dashboard</button>
+      </div>
+    </div>
+
+  </div><!-- /landingScreen -->
+
+
+  <!-- ══════════════════════════════════════
+       ADMIN CONSOLE
+  ══════════════════════════════════════ -->
+  <div id="adminConsole" style="display:none">
+
+    <!-- Tabs -->
+    <div class="tabs">
+      <div class="tab active" onclick="showTab('dashboard')">📊 Dashboard</div>
+      <div class="tab"        onclick="showTab('students')">👥 Students</div>
+      <div class="tab"        onclick="showTab('marks')">✏️ Marks</div>
+      <div class="tab"        onclick="showTab('results')">📋 Results</div>
+      <div class="tab"        onclick="showTab('leaderboard')">🏆 Rank</div>
+      <div class="tab"        onclick="showTab('approvals')">✅ Approvals <span class="tab-badge" id="pendingBadge">0</span></div>
+      <div class="tab"        onclick="showTab('portalstudents')">📱 Portal Users</div>
+      <div class="tab"        onclick="showTab('lectures')">📄 Lectures</div>
+      <div class="tab" style="margin-left:auto;color:var(--red)" onclick="portalAdminLogout()">🔒 Logout</div>
+    </div>
+
+    <div class="console-wrap">
+
+      <!-- DASHBOARD -->
+      <div class="page active" id="page-dashboard">
+        <div id="statsArea"></div>
+        <div class="card">
+          <div class="card-title">⚡ Quick Actions</div>
+          <div class="btn-row">
+            <button class="btn btn-gold btn-sm"    onclick="showTab('students')">👥 Add Student</button>
+            <button class="btn btn-outline btn-sm" onclick="showTab('marks')">✏️ Enter Marks</button>
+            <button class="btn btn-outline btn-sm" onclick="showTab('results')">📋 Results</button>
+            <button class="btn btn-outline btn-sm" onclick="showTab('leaderboard')">🏆 Leaderboard</button>
+            <button class="btn btn-outline btn-sm" onclick="showTab('approvals')">✅ Portal Approvals</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">📈 Recent Results</div>
+          <div id="recentList"></div>
+        </div>
+      </div>
+
+      <!-- STUDENTS -->
+      <div class="page" id="page-students">
+        <div class="card">
+          <div class="card-title">➕ Add New Student</div>
+          <div class="row2">
+            <div><label>Student Name</label><input id="stName" placeholder="Full Name"/></div>
+            <div><label>Roll Number</label><input id="stRoll" placeholder="e.g. 101"/></div>
+          </div>
+          <div class="row3">
+            <div><label>Class</label><select id="stClass"><option value="">Select</option><option>9</option><option>10</option><option>11</option><option>12</option></select></div>
+            <div><label>Stream</label><select id="stStream"><option value="">Select</option><option>Science</option><option>Commerce</option><option>General</option></select></div>
+            <div><label>Academic Year</label><input id="stYear" value="2024-25"/></div>
+          </div>
+          <div><label>Parent's WhatsApp</label><input id="stPhone" placeholder="+91 98765 43210"/></div>
+          <div class="btn-row">
+            <button class="btn btn-gold" onclick="addStudent()">➕ Save Student</button>
+            <button class="btn btn-outline" onclick="clearStudentForm()">🔄 Clear</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">👥 Student Roster</div>
+          <div class="filter-row">
+            <select id="sfClass"><option value="">All Classes</option><option>9</option><option>10</option><option>11</option><option>12</option></select>
+            <select id="sfStream"><option value="">All Streams</option><option>Science</option><option>Commerce</option><option>General</option></select>
+            <input id="sfName" placeholder="🔍 Search by name..." style="margin-bottom:0"/>
+          </div>
+          <div id="studentList"></div>
+        </div>
+      </div>
+
+      <!-- MARKS -->
+      <div class="page" id="page-marks">
+        <div class="card">
+          <div class="card-title">🔍 Select Student</div>
+          <div class="row3">
+            <div><label>Class</label><select id="mClass" onchange="filterStudentsForMarks()"><option value="">All</option><option>9</option><option>10</option><option>11</option><option>12</option></select></div>
+            <div><label>Stream</label><select id="mStream" onchange="filterStudentsForMarks()"><option value="">All</option><option>Science</option><option>Commerce</option><option>General</option></select></div>
+            <div><label>Exam Type</label><select id="mExam"><option>Unit Test 1</option><option>Unit Test 2</option><option>Mid-Term</option><option>Pre-Board</option><option>Final Exam</option></select></div>
+          </div>
+          <label>Select Student</label>
+          <select id="mStudent" onchange="loadStudentMarks()"><option value="">-- Select Student --</option></select>
+          <div><label>Entered By (Teacher)</label><input id="mTeacher" placeholder="Teacher name"/></div>
+        </div>
+        <div class="card" id="marksCard" style="display:none">
+          <div class="card-title" id="marksCardTitle">📚 Subject Marks</div>
+          <p class="section-lbl" style="margin-top:0">Enter marks obtained and maximum marks per subject</p>
+          <table class="subj-table">
+            <thead><tr><th>Subject</th><th>Marks Obtained</th><th>Max Marks</th></tr></thead>
+            <tbody id="marksRows"></tbody>
+          </table>
+          <div style="margin-top:12px"><button class="btn btn-outline btn-sm" onclick="addExtraSubject()">➕ Add Subject Row</button></div>
+        </div>
+        <div class="card" id="remarkCardM" style="display:none">
+          <div class="card-title">💬 Teacher Remark</div>
+          <textarea id="mRemark" rows="2" placeholder="Remark for student..."></textarea>
+          <div class="btn-row">
+            <button class="btn btn-gold" onclick="saveMarks()">💾 Save Result</button>
+            <button class="btn btn-outline" onclick="clearMarksForm()">🔄 Clear</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RESULTS -->
+      <div class="page" id="page-results">
+        <div class="filter-row">
+          <select id="rClass"><option value="">All Classes</option><option>9</option><option>10</option><option>11</option><option>12</option></select>
+          <select id="rStream"><option value="">All Streams</option><option>Science</option><option>Commerce</option><option>General</option></select>
+          <select id="rExam"><option value="">All Exams</option><option>Unit Test 1</option><option>Unit Test 2</option><option>Mid-Term</option><option>Pre-Board</option><option>Final Exam</option></select>
+          <input id="rName" placeholder="🔍 Search name..." style="margin-bottom:0"/>
+        </div>
+        <div id="resultsList"></div>
+      </div>
+
+      <!-- LEADERBOARD -->
+      <div class="page" id="page-leaderboard">
+        <div class="card">
+          <div class="card-title">🏆 Academy Leaderboard</div>
+          <div class="filter-row">
+            <select id="lClass"><option value="">All Classes</option><option>9</option><option>10</option><option>11</option><option>12</option></select>
+            <select id="lStream"><option value="">All Streams</option><option>Science</option><option>Commerce</option><option>General</option></select>
+            <select id="lExam"><option value="">All Exams</option><option>Unit Test 1</option><option>Unit Test 2</option><option>Mid-Term</option><option>Pre-Board</option><option>Final Exam</option></select>
+          </div>
+          <div id="leaderboardList"></div>
+        </div>
+      </div>
+
+      <!-- APPROVALS -->
+      <div class="page" id="page-approvals">
+        <div class="card">
+          <div class="card-title">📲 Share Portal Invite</div>
+          <p style="font-size:.76rem;color:var(--gray);margin-bottom:12px">Share the student portal link via WhatsApp to invite new students.</p>
+          <button class="btn btn-green" style="width:100%" onclick="sharePortalLink()">📲 Share via WhatsApp</button>
+        </div>
+        <div class="card">
+          <div class="card-title">⏳ Pending Signups</div>
+          <div id="pendingList"></div>
+        </div>
+      </div>
+
+      <!-- PORTAL USERS -->
+      <div class="page" id="page-portalstudents">
+        <div class="card">
+          <div class="card-title">📱 Approved Portal Students</div>
+          <div id="portalStudentList"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">📊 Bulk Add Marks</div>
+          <div class="row2">
+            <input id="bulkTestName" placeholder="Test name (e.g. Unit Test 1)"/>
+            <input id="bulkSubject" placeholder="Subject"/>
+          </div>
+          <div class="row2">
+            <select id="bulkClassSelect"><option>9</option><option>10</option><option>11</option><option>12</option></select>
+            <input id="bulkMaxMarks" type="number" placeholder="Max marks" value="100"/>
+          </div>
+          <button class="btn btn-outline" style="width:100%;margin-bottom:10px" onclick="loadBulkRoster()">Load Class Roster</button>
+          <div id="bulkGridArea"></div>
+        </div>
+      </div>
+
+      <!-- LECTURES -->
+      <div class="page" id="page-lectures">
+        <div class="card">
+          <div class="card-title">📤 Upload Study Material</div>
+          <div class="row2">
+            <select id="lecClassSelect"><option>9</option><option>10</option><option>11</option><option>12</option></select>
+            <input id="lecSubjectInput" placeholder="Subject"/>
+          </div>
+          <label style="display:block;border:1.5px dashed rgba(212,175,55,.35);border-radius:var(--r-sm);padding:28px;text-align:center;cursor:pointer;background:rgba(255,255,255,.01);transition:border-color .2s">
+            <div style="font-size:1.6rem;margin-bottom:6px">📤</div>
+            <div style="font-size:.78rem;color:var(--gray)">Tap to choose a PDF file</div>
+            <input type="file" accept="application/pdf" onchange="handleLectureUpload(this)" style="display:none"/>
+          </label>
+        </div>
+        <div class="card">
+          <div class="card-title">📚 Uploaded Lectures</div>
+          <div id="lectureAdminList"></div>
+        </div>
+      </div>
+
+    </div><!-- /console-wrap -->
+  </div><!-- /adminConsole -->
+
+
+  <!-- SLIP MODAL -->
+  <div class="modal-overlay" id="slipModal">
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">📄 Result Slip</span>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button class="btn btn-gold btn-sm"  onclick="printSlip()">🖨️ Print</button>
+          <button class="btn btn-blue btn-sm"  onclick="downloadImage()">🖼️ PNG</button>
+          <button class="btn btn-green btn-sm" onclick="shareWhatsApp()">📲 WhatsApp</button>
+          <button class="close-btn"           onclick="closeModal()">✕</button>
+        </div>
+      </div>
+      <div id="slipContent"></div>
+      <div id="imgLoadingMsg"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <div id="printArea"></div>
+</body>
+</html>

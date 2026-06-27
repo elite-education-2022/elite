@@ -1,0 +1,381 @@
+/* Admin Console Stylesheet */
+
+/* Student list cards */
+.stu-item {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(212, 175, 55, 0.12);
+  border-radius: var(--border-radius-sm);
+  padding: 14px 18px;
+  margin-bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  transition: all var(--transition-fast);
+}
+.stu-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--gold);
+  transform: translateX(4px);
+}
+.stu-info h3 {
+  font-size: 0.95rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stu-info p {
+  font-size: 0.76rem;
+  color: var(--gray);
+  margin-top: 4px;
+}
+
+/* Badges for marks classification */
+.badge {
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  display: inline-block;
+  margin-top: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-family: 'Outfit', sans-serif;
+}
+.badge-a {
+  background: rgba(46, 204, 113, 0.15);
+  color: #58d68d;
+  border: 1px solid rgba(46, 204, 113, 0.3);
+}
+.badge-b {
+  background: rgba(52, 152, 219, 0.15);
+  color: #5dade2;
+  border: 1px solid rgba(52, 152, 219, 0.3);
+}
+.badge-c {
+  background: rgba(243, 156, 18, 0.15);
+  color: #f5b041;
+  border: 1px solid rgba(243, 156, 18, 0.3);
+}
+.badge-d {
+  background: rgba(231, 76, 60, 0.15);
+  color: #ec7063;
+  border: 1px solid rgba(231, 76, 60, 0.3);
+}
+.badge-none {
+  background: rgba(143, 156, 174, 0.1);
+  color: var(--gray);
+  border: 1px solid rgba(143, 156, 174, 0.2);
+}
+
+/* Subject selection and grading table */
+.subj-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+}
+.subj-table th {
+  background: rgba(212, 175, 55, 0.08);
+  color: var(--gold-text);
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 10px 12px;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.subj-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.subj-table input {
+  margin-bottom: 0;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+}
+
+/* Dashboard Statistics Boxes */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.stat-box {
+  background: rgba(212, 175, 55, 0.04);
+  border: 1px solid rgba(212, 175, 55, 0.15);
+  border-radius: var(--border-radius-md);
+  padding: 16px;
+  text-align: center;
+  backdrop-filter: blur(8px);
+  transition: transform var(--transition-fast), border-color var(--transition-fast);
+}
+.stat-box:hover {
+  transform: translateY(-3px);
+  border-color: var(--gold);
+}
+.stat-num {
+  font-family: 'Outfit', sans-serif;
+  font-size: 1.8rem;
+  font-weight: 900;
+  color: var(--gold-glow);
+  text-shadow: 0 0 10px rgba(212, 175, 55, 0.15);
+}
+.stat-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--gray);
+  margin-top: 4px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+/* Roster Filtering row */
+.filter-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.filter-row select {
+  margin-bottom: 0;
+  width: auto;
+  flex: 1;
+  min-width: 120px;
+}
+.filter-row input {
+  margin-bottom: 0;
+  flex: 1;
+  min-width: 140px;
+}
+
+/* Leaderboard Card design styling */
+.rank-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 18px;
+  border-radius: var(--border-radius-md);
+  margin-bottom: 8px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(212, 175, 55, 0.12);
+  transition: transform var(--transition-fast);
+}
+.rank-card:hover {
+  transform: scale(1.01);
+}
+.rank-num {
+  font-family: 'Outfit', sans-serif;
+  font-size: 1.4rem;
+  font-weight: 900;
+  min-width: 36px;
+  text-align: center;
+}
+.rank-1 {
+  border-color: #ffd700;
+  background: linear-gradient(135deg, rgba(255, 215, 0, 0.04) 0%, rgba(6, 13, 26, 0.2) 100%);
+}
+.rank-1 .rank-num { color: #ffd700; text-shadow: 0 0 8px rgba(255, 215, 0, 0.4); }
+.rank-2 {
+  border-color: #c0c0c0;
+  background: linear-gradient(135deg, rgba(192, 192, 192, 0.04) 0%, rgba(6, 13, 26, 0.2) 100%);
+}
+.rank-2 .rank-num { color: #c0c0c0; }
+.rank-3 {
+  border-color: #cd7f32;
+  background: linear-gradient(135deg, rgba(205, 127, 50, 0.04) 0%, rgba(6, 13, 26, 0.2) 100%);
+}
+.rank-3 .rank-num { color: #cd7f32; }
+
+/* Result Slips PDF template rendering */
+.slip {
+  background: #ffffff;
+  color: #1a1a1a;
+  border-radius: var(--border-radius-md);
+  padding: 30px;
+  font-family: 'Inter', sans-serif;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+}
+.slip-header {
+  text-align: center;
+  border-bottom: 3px double #d4af37;
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+}
+.slip-logo {
+  width: 70px;
+  height: 70px;
+  object-fit: contain;
+  margin-bottom: 8px;
+}
+.slip-title {
+  font-family: 'Outfit', sans-serif;
+  font-size: 1.5rem;
+  font-weight: 900;
+  color: #060d1a;
+  letter-spacing: 3px;
+}
+.slip-tagline {
+  font-size: 0.72rem;
+  color: #555555;
+  margin-top: 3px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.slip-exam {
+  background: #060d1a;
+  color: #d4af37;
+  padding: 6px 18px;
+  border-radius: 20px;
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: inline-block;
+  margin: 10px 0;
+  letter-spacing: 0.5px;
+}
+.slip-student {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  font-size: 0.82rem;
+  margin-bottom: 15px;
+  background: #f4f6f9;
+  padding: 14px;
+  border-radius: var(--border-radius-sm);
+  border-left: 4px solid #060d1a;
+}
+.slip-student span {
+  color: #666666;
+}
+.slip-student b {
+  color: #111111;
+}
+.slip-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  margin-bottom: 15px;
+}
+.slip-table th {
+  background: #060d1a;
+  color: #d4af37;
+  padding: 10px;
+  text-align: center;
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.74rem;
+}
+.slip-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: center;
+}
+.slip-table tr:nth-child(even) td {
+  background: #f8fafc;
+}
+.slip-total {
+  background: #060d1a;
+  color: #ffffff;
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 18px;
+  border-radius: var(--border-radius-sm);
+  font-weight: 700;
+  font-size: 0.88rem;
+  margin-bottom: 15px;
+  font-family: 'Outfit', sans-serif;
+}
+.slip-bottom {
+  display: flex;
+  gap: 15px;
+  margin-bottom: 15px;
+}
+.slip-grade-box {
+  text-align: center;
+  padding: 12px 16px;
+  border: 2px solid #d4af37;
+  border-radius: var(--border-radius-sm);
+  min-width: 90px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.slip-grade-big {
+  font-family: 'Outfit', sans-serif;
+  font-size: 2.5rem;
+  font-weight: 900;
+  color: #060d1a;
+  line-height: 1.1;
+}
+.slip-remark {
+  flex: 3;
+  background: #f4f6f9;
+  border-radius: var(--border-radius-sm);
+  padding: 14px;
+  font-size: 0.82rem;
+  border-left: 4px solid #d4af37;
+}
+.slip-footer {
+  text-align: center;
+  font-size: 0.7rem;
+  color: #718096;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 12px;
+  margin-top: 8px;
+}
+.pass {
+  color: var(--green);
+  font-weight: 700;
+}
+.fail {
+  color: var(--red);
+  font-weight: 700;
+}
+.slip-total .pass { color: #58d68d; }
+.slip-total .fail { color: #ec7063; }
+
+/* Spinners and loaders for html2canvas */
+.img-loading {
+  text-align: center;
+  padding: 20px;
+  color: var(--gold-text);
+  font-weight: 600;
+}
+.spin {
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  border: 3px solid rgba(212, 175, 55, 0.2);
+  border-top-color: var(--gold);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+
+/* Bulk Score Inputs Roster */
+.bulk-roster-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  background: rgba(255, 255, 255, 0.02);
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+.bulk-roster-row:hover {
+  border-color: rgba(212, 175, 55, 0.2);
+}
+
+.section-lbl {
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.72rem;
+  color: var(--gold-text);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-weight: 700;
+  margin: 18px 0 8px;
+}

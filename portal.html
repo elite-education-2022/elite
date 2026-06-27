@@ -3,26 +3,657 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <meta name="description" content="Elite Education Academy - Live Student Portal Dashboard."/>
-  <title>Elite Academy - Student Portal</title>
-  
-  <!-- CSS Stylesheets -->
-  <link rel="stylesheet" href="css/common.css"/>
-  <link rel="stylesheet" href="css/effects-3d.css"/>
-  <link rel="stylesheet" href="css/portal.css"/>
-  
-  <!-- Core ESM Application Entry -->
-  <script type="module" src="js/portalApp.js"></script>
+  <meta name="description" content="Elite Academy – Student Portal: results, lecture vault, quizzes and performance insights."/>
+  <title>Elite Academy – Student Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet"/>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import { getDatabase, ref, set, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+    // ═══════════════════════════════════════════
+    // FIREBASE CONFIG
+    // ═══════════════════════════════════════════
+    const firebaseConfig = {
+      apiKey: "AIzaSyBOp8vSZggO4uiQ-yspQ8WcHRT4mgNUdoE",
+      authDomain: "elite-education-3203e.firebaseapp.com",
+      databaseURL: "https://elite-education-3203e-default-rtdb.firebaseio.com",
+      projectId: "elite-education-3203e",
+      storageBucket: "elite-education-3203e.firebasestorage.app",
+      messagingSenderId: "187237924446",
+      appId: "1:187237924446:web:d3841e6f1191df8f1a7ecf"
+    };
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // ═══════════════════════════════════════════
+    // STATE
+    // ═══════════════════════════════════════════
+    const state = {
+      pendingRequests: {}, portalStudents: {},
+      portalMarks: {}, lectures: {}, results: {}, students: {}
+    };
+
+    let myKey = null;
+    let avatarPreviewData = null;
+    let currentFilter = '';
+
+    // ── Quiz State ──────────────────────────────
+    const QUIZ_BANK = {
+      Science: [
+        { q: "What is the chemical formula of Ozone?", a: ["O2","O3","CO2","H2O"], c: 1 },
+        { q: "SI unit of Electric Current?", a: ["Volt","Watt","Ohm","Ampere"], c: 3 },
+        { q: "Approximate speed of light in vacuum?", a: ["300,000 km/s","150,000 km/s","3,000 km/s","1,000,000 km/s"], c: 0 },
+        { q: "Which planet is the Red Planet?", a: ["Venus","Mars","Jupiter","Saturn"], c: 1 },
+        { q: "pH level of pure water?", a: ["5","9","7","14"], c: 2 }
+      ],
+      Mathematics: [
+        { q: "Value of cos(0°)?", a: ["0","0.5","1","Undefined"], c: 2 },
+        { q: "Father of Geometry?", a: ["Pythagoras","Euclid","Newton","Archimedes"], c: 1 },
+        { q: "If 2x + 7 = 15, x = ?", a: ["4","3","5","8"], c: 0 },
+        { q: "Derivative of x² w.r.t. x?", a: ["x","2","2x","x³"], c: 2 },
+        { q: "Sum of angles in a triangle?", a: ["90°","180°","360°","270°"], c: 1 }
+      ],
+      English: [
+        { q: "Synonym of 'Eloquent'?", a: ["Silent","Articulate","Confused","Slow"], c: 1 },
+        { q: "Conjunction in: 'I wanted to study, but I fell asleep.'", a: ["wanted","to","but","asleep"], c: 2 },
+        { q: "Superlative of 'good'?", a: ["Goodest","Better","Best","Great"], c: 2 },
+        { q: "Part of speech for 'quickly'?", a: ["Noun","Adjective","Verb","Adverb"], c: 3 },
+        { q: "Correctly spelled word?", a: ["Receive","Recieve","Receve","Riceive"], c: 0 }
+      ]
+    };
+    let quizTimer, quizTimeLeft = 30, quizQuestions = [], quizIdx = 0, quizScore = 0;
+
+    // ── Badge Definitions ───────────────────────
+    const BADGES = [
+      { id:'elite_scholar', icon:'🏆', title:'Elite Scholar',  desc:'Get A+ grade in a formal exam' },
+      { id:'math_genius',   icon:'📐', title:'Math Genius',    desc:'Score 90%+ in Mathematics' },
+      { id:'science_wiz',   icon:'🧪', title:'Science Wizard', desc:'Score 90%+ in Science/Physics' },
+      { id:'exam_warrior',  icon:'⚔️', title:'Exam Warrior',   desc:'Complete 3 or more tests' },
+      { id:'steady_climb',  icon:'⛰️', title:'Steady Climber', desc:'Pass all submitted subjects' },
+      { id:'perfect_100',   icon:'💯', title:'Perfect Score',  desc:'Achieve full marks on any test' }
+    ];
+
+    // ── CSS Filters for Avatars ──────────────────
+    const AVATAR_FILTERS = [
+      { name:'Original',  value:'' },
+      { name:'Retro',     value:'sepia(.6) saturate(1.2)' },
+      { name:'Cyber',     value:'hue-rotate(90deg) saturate(1.8)' },
+      { name:'Warm',      value:'saturate(1.4) contrast(1.15) hue-rotate(-8deg)' },
+      { name:'Cool',      value:'hue-rotate(180deg) brightness(1.1)' },
+      { name:'Vintage',   value:'contrast(1.2) sepia(.35) brightness(.9)' }
+    ];
+
+    // ═══════════════════════════════════════════
+    // UTILITIES
+    // ═══════════════════════════════════════════
+    function phoneKey(p) { return p.replace(/[^0-9]/g,''); }
+    function esc(s) {
+      return (s||'').toString().replace(/[&<>"']/g, c =>
+        ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function showToast(msg, isErr=false) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = 'toast'+(isErr?' error':'');
+      t.classList.add('show');
+      clearTimeout(window._tt);
+      window._tt = setTimeout(()=>t.classList.remove('show'), 3200);
+    }
+    function showLoader(show) {
+      document.getElementById('loader').style.display = show?'flex':'none';
+    }
+
+    // ═══════════════════════════════════════════
+    // SCREENS
+    // ═══════════════════════════════════════════
+    function showLogin() {
+      document.getElementById('screen-login').style.display='block';
+      document.getElementById('screen-pending').style.display='none';
+      document.getElementById('screen-dashboard').style.display='none';
+    }
+    function showPending() {
+      document.getElementById('screen-login').style.display='none';
+      document.getElementById('screen-pending').style.display='flex';
+      document.getElementById('screen-dashboard').style.display='none';
+      const req = state.pendingRequests[myKey];
+      if(req) {
+        document.getElementById('pendingName').textContent=req.name;
+        document.getElementById('pendingMeta').textContent=`Std ${req.cls} · ${req.stream}`;
+      }
+    }
+    function showDashboard() {
+      document.getElementById('screen-login').style.display='none';
+      document.getElementById('screen-pending').style.display='none';
+      document.getElementById('screen-dashboard').style.display='block';
+      setTab('home');
+    }
+    function checkSession() {
+      if(!myKey) return;
+      if(state.portalStudents[myKey])  { showDashboard(); renderDashboard(); return; }
+      if(state.pendingRequests[myKey]) { showPending(); return; }
+      // Was revoked
+      myKey=null; showLogin();
+      showToast('Access was removed or not yet approved.', true);
+    }
+
+    // ═══════════════════════════════════════════
+    // FIREBASE
+    // ═══════════════════════════════════════════
+    function initFirebase() {
+      showLoader(true);
+      onValue(ref(db,'pendingRequests'), snap => { state.pendingRequests=snap.val()||{}; showLoader(false); checkSession(); });
+      onValue(ref(db,'portalStudents'),  snap => { state.portalStudents=snap.val()||{};  if(myKey) renderDashboard(); });
+      onValue(ref(db,'portalMarks'),     snap => { state.portalMarks=snap.val()||{};     if(myKey) renderDashboard(); });
+      onValue(ref(db,'lectures'),        snap => { state.lectures=snap.val()||{};        if(myKey) renderDashboard(); });
+      onValue(ref(db,'results'),         snap => { state.results=snap.val()||{};         if(myKey) renderDashboard(); });
+      onValue(ref(db,'students'),        snap => { state.students=snap.val()||{}; });
+    }
+
+    // ═══════════════════════════════════════════
+    // LOGIN FLOW
+    // ═══════════════════════════════════════════
+    window.submitLogin = async function() {
+      const phoneRaw = document.getElementById('loginPhone').value.trim();
+      const name     = document.getElementById('loginName').value.trim();
+      const cls      = document.getElementById('loginClass').value;
+      const stream   = document.getElementById('loginStream').value;
+
+      if(!phoneRaw || phoneRaw.replace(/\D/g,'').length<8) {
+        showToast('Enter a valid phone number', true); return;
+      }
+      const key = phoneKey(phoneRaw);
+
+      if(state.portalStudents[key]) { myKey=key; showDashboard(); renderDashboard(); return; }
+      if(state.pendingRequests[key]) { myKey=key; showPending(); return; }
+      if(!name)   { showToast('Enter your name to request access', true); return; }
+      if(!cls||!stream) { showToast('Select class and stream', true); return; }
+
+      await set(ref(db,'pendingRequests/'+key),{ phone:phoneRaw,name,cls,stream,requestedAt:Date.now() });
+      myKey = key;
+      showToast('Request sent! Awaiting staff approval.');
+      showPending();
+    };
+
+    window.logout = function() {
+      myKey=null; avatarPreviewData=null; currentFilter='';
+      document.getElementById('loginPhone').value='';
+      document.getElementById('loginName').value='';
+      showLogin();
+    };
+
+    // ═══════════════════════════════════════════
+    // TAB NAVIGATION
+    // ═══════════════════════════════════════════
+    window.setTab = function(tab) {
+      document.querySelectorAll('.stu-tab').forEach(t =>
+        t.classList.toggle('active', t.dataset.tab===tab));
+      document.querySelectorAll('.stu-page').forEach(p =>
+        p.classList.toggle('active', p.id==='stupage-'+tab));
+      if(tab!=='quiz') { clearInterval(quizTimer); }
+      renderDashboard();
+    };
+
+    // ═══════════════════════════════════════════
+    // MAIN RENDER
+    // ═══════════════════════════════════════════
+    function renderDashboard() {
+      if(!myKey || !state.portalStudents[myKey]) return;
+      const stu  = state.portalStudents[myKey];
+      const marks = Object.values(state.portalMarks).filter(m=>m.phoneKey===myKey);
+      const lecs  = Object.values(state.lectures).filter(l=>l.cls===stu.cls);
+      const avgPct = marks.length
+        ? Math.round(marks.reduce((a,m)=>a+(m.score/m.maxMarks*100),0)/marks.length)
+        : null;
+
+      // Header
+      document.getElementById('hName').textContent = stu.name;
+      document.getElementById('hMeta').textContent = `Std ${stu.cls} · ${stu.stream}`;
+      const hAvatar = document.getElementById('hAvatar');
+      hAvatar.innerHTML = stu.photo
+        ? `<img src="${stu.photo}" class="avatar-full" style="filter:${stu.avatarFilter||''}"/>`
+        : `<span class="av-letter">${esc(stu.name.charAt(0))}</span>`;
+
+      // ── HOME TAB ──────────────────────────────
+      const homeEl = document.getElementById('stupage-home');
+      if(homeEl) {
+        const insights = getInsights(myKey, state.portalMarks);
+        const recent   = marks.slice(-3).reverse();
+        homeEl.innerHTML = `
+          <div class="stats-grid2">
+            <div class="stat-box2">
+              <div class="stat-num2">${marks.length}</div>
+              <div class="stat-label2">Tests Done</div>
+            </div>
+            <div class="stat-box2">
+              <div class="stat-num2">${avgPct!==null?avgPct+'%':'—'}</div>
+              <div class="stat-label2">Avg Score</div>
+            </div>
+            <div class="stat-box2">
+              <div class="stat-num2">${lecs.length}</div>
+              <div class="stat-label2">Materials</div>
+            </div>
+          </div>
+
+          <div class="insight-box">
+            <div class="insight-title">💡 Academic Insights</div>
+            <div class="insight-body">
+              <div>📈 <span class="strength-text">${esc(insights.strength)}</span></div>
+              <div style="margin-top:6px">🎯 <span class="target-text">${esc(insights.target)}</span></div>
+            </div>
+          </div>
+
+          <div class="section-lbl">Recent Tests</div>
+          ${recent.length
+            ? recent.map(m=>`
+              <div class="stu-item2">
+                <div><div class="item-title">${esc(m.testName)}</div><div class="item-sub">${esc(m.subject)}</div></div>
+                <div class="item-score">${m.score}/${m.maxMarks}</div>
+              </div>`).join('')
+            : '<div class="empty-s">No tests yet — try the Quiz tab! ⚡</div>'}
+
+          <div class="section-lbl" style="margin-top:18px">Study Material Alert</div>
+          <div class="info-banner">${lecs.length} file${lecs.length===1?'':'s'} available for Std ${esc(stu.cls)} in the Vault tab 📁</div>
+        `;
+      }
+
+      // ── RESULTS TAB ──────────────────────────────
+      const resEl = document.getElementById('stupage-results');
+      if(resEl) {
+        if(!marks.length) {
+          resEl.innerHTML='<div class="empty-s">No marks recorded yet. Ask your teacher to add your scores!</div>';
+        } else {
+          const bySubj = {};
+          marks.forEach(m=>{ (bySubj[m.subject]=bySubj[m.subject]||[]).push(m); });
+          resEl.innerHTML = Object.keys(bySubj).map(subj=>`
+            <div class="section-lbl">${esc(subj)}</div>
+            ${bySubj[subj].map(m=>{
+              const classMks = Object.values(state.portalMarks).filter(x=>x.testName===m.testName&&x.subject===m.subject&&x.cls===m.cls);
+              const classAvg = Math.round(classMks.reduce((a,x)=>a+x.score,0)/classMks.length);
+              const rank = classMks.slice().sort((a,b)=>b.score-a.score).findIndex(x=>x.phoneKey===myKey)+1;
+              const pct  = Math.round((m.score/m.maxMarks)*100);
+              return `<div class="stu-item2">
+                <div>
+                  <div class="item-title">${esc(m.testName)}</div>
+                  <div class="item-sub">Class avg: ${classAvg} · Rank: #${rank}/${classMks.length}</div>
+                </div>
+                <div style="text-align:right">
+                  <div class="item-score">${m.score}/${m.maxMarks}</div>
+                  <div class="pct-tag ${pct>=35?'pct-pass':'pct-fail'}">${pct}%</div>
+                </div>
+              </div>`;
+            }).join('')}`).join('');
+        }
+      }
+
+      // ── VAULT TAB ──────────────────────────────
+      const lecEl = document.getElementById('stupage-lectures');
+      if(lecEl) {
+        lecEl.innerHTML = lecs.length
+          ? lecs.map(l=>`
+            <a href="${l.data}" download="${esc(l.name)}" style="text-decoration:none;color:inherit">
+              <div class="stu-item2">
+                <div>
+                  <div class="item-title">📄 ${esc(l.name)}</div>
+                  <div class="item-sub">${esc(l.subject)}</div>
+                </div>
+                <span class="dl-icon">⬇</span>
+              </div>
+            </a>`).join('')
+          : `<div class="empty-s">No study files for Std ${esc(stu.cls)} yet.</div>`;
+      }
+
+      // ── ACHIEVEMENTS TAB ──────────────────────────────
+      const achEl = document.getElementById('stupage-achievements');
+      if(achEl) {
+        const unlocked = computeBadges(myKey, state.portalMarks, state.results);
+        achEl.innerHTML = `
+          <p style="font-size:.74rem;color:var(--gray);margin-bottom:16px;text-align:center">
+            Hover to preview badges. Unlock them by scoring high in tests!
+          </p>
+          <div class="badge-grid">
+            ${BADGES.map(b=>{
+              const got = unlocked.has(b.id);
+              return `<div class="badge-card ${got?'unlocked':'locked'}" title="${b.desc}">
+                <div class="badge-icon-wrap">${b.icon}</div>
+                <div class="badge-name">${b.title}</div>
+                <div class="badge-desc">${b.desc}</div>
+                ${got?'<div class="badge-unlocked-tag">✓ Unlocked</div>':''}
+              </div>`;
+            }).join('')}
+          </div>`;
+      }
+
+      // ── AVATAR TAB (only refresh if no preview in progress) ──
+      const bigCircle = document.getElementById('avatarBigCircle');
+      if(bigCircle && !avatarPreviewData) {
+        bigCircle.innerHTML = stu.photo
+          ? `<img src="${stu.photo}" class="avatar-full" style="filter:${stu.avatarFilter||''}"/>`
+          : `<span style="font-size:2.4rem">👤</span>`;
+      }
+    }
+
+    // ═══════════════════════════════════════════
+    // INSIGHTS ALGORITHM
+    // ═══════════════════════════════════════════
+    function getInsights(key, portalMarks) {
+      const marks = Object.values(portalMarks).filter(m=>m.phoneKey===key);
+      if(!marks.length) return { strength:'Complete your first test to get insights', target:'Start with the Quiz tab' };
+      const subjectData = {};
+      marks.forEach(m=>{
+        const s = subjectData[m.subject] = subjectData[m.subject]||{obt:0,max:0};
+        s.obt+=m.score; s.max+=m.maxMarks;
+      });
+      const avgs = Object.keys(subjectData).map(s=>({ s, pct:(subjectData[s].obt/subjectData[s].max)*100 })).sort((a,b)=>b.pct-a.pct);
+      const top=avgs[0], bot=avgs[avgs.length-1];
+      return {
+        strength: top.pct>=75 ? `Excelling in ${top.s} (${Math.round(top.pct)}%)` : `Performing best in ${top.s} (${Math.round(top.pct)}%)`,
+        target: (bot&&bot.pct<60) ? `Reinforce concepts in ${bot.s} — currently ${Math.round(bot.pct)}%` : 'Maintain consistent performance across all subjects'
+      };
+    }
+
+    // ═══════════════════════════════════════════
+    // BADGES COMPUTE
+    // ═══════════════════════════════════════════
+    function computeBadges(key, portalMarks, results) {
+      const marks = Object.values(portalMarks).filter(m=>m.phoneKey===key);
+      const unlocked = new Set();
+      if(!marks.length) return unlocked;
+      if(marks.length>=3) unlocked.add('exam_warrior');
+      if(marks.some(m=>m.score===m.maxMarks&&m.maxMarks>0)) unlocked.add('perfect_100');
+      if(marks.every(m=>(m.score/m.maxMarks)*100>=35)) unlocked.add('steady_climb');
+      marks.forEach(m=>{
+        const sub = m.subject.toLowerCase();
+        const pct = (m.score/m.maxMarks)*100;
+        if(sub.includes('math')&&pct>=90) unlocked.add('math_genius');
+        if((sub.includes('science')||sub.includes('physics'))&&pct>=90) unlocked.add('science_wiz');
+      });
+      const allRes = Object.values(results);
+      if(allRes.some(r=>r.grade==='A+')) unlocked.add('elite_scholar');
+      return unlocked;
+    }
+
+    // ═══════════════════════════════════════════
+    // QUIZ ENGINE
+    // ═══════════════════════════════════════════
+    window.startQuiz = function(subject) {
+      quizQuestions = QUIZ_BANK[subject]||[];
+      quizIdx=0; quizScore=0; quizTimeLeft=30;
+      document.getElementById('quiz-start').style.display='none';
+      document.getElementById('quiz-play').style.display='block';
+      document.getElementById('quiz-done').style.display='none';
+      loadQuestion();
+      clearInterval(quizTimer);
+      quizTimer = setInterval(()=>{
+        quizTimeLeft--;
+        const el=document.getElementById('quizClock');
+        if(el){ el.textContent=`⏱ ${quizTimeLeft}s`; el.className='quiz-clock'+(quizTimeLeft<=8?' warning':''); }
+        if(quizTimeLeft<=0) finishQuiz(subject);
+      },1000);
+    };
+
+    function loadQuestion() {
+      const q = quizQuestions[quizIdx];
+      if(!q) return;
+      document.getElementById('qCount').textContent=`Q${quizIdx+1} of ${quizQuestions.length}`;
+      document.getElementById('qText').textContent=q.q;
+      document.getElementById('qOptions').innerHTML=q.a.map((opt,i)=>`
+        <button class="opt-btn" onclick="answerQ(${i})">${esc(opt)}</button>`).join('');
+    }
+
+    window.answerQ = function(idx) {
+      const q=quizQuestions[quizIdx];
+      const btns=document.querySelectorAll('.opt-btn');
+      btns.forEach(b=>b.setAttribute('disabled','true'));
+      if(idx===q.c){ btns[idx].classList.add('correct'); quizScore++; showToast('Correct! ✅'); }
+      else { btns[idx].classList.add('wrong'); btns[q.c].classList.add('correct'); showToast('Incorrect!',true); }
+      setTimeout(()=>{
+        quizIdx++;
+        if(quizIdx<quizQuestions.length) loadQuestion();
+        else finishQuiz(document.getElementById('quizSubjectSel').value);
+      },1400);
+    };
+
+    async function finishQuiz(subject) {
+      clearInterval(quizTimer);
+      document.getElementById('quiz-play').style.display='none';
+      document.getElementById('quiz-done').style.display='block';
+      const pct=Math.round((quizScore/quizQuestions.length)*100);
+      document.getElementById('finalScore').textContent=`${quizScore}/${quizQuestions.length}`;
+      document.getElementById('finalPct').textContent=`${pct}%`;
+
+      // Save to Firebase
+      if(myKey && state.portalStudents[myKey]) {
+        const stu=state.portalStudents[myKey];
+        const id='pm_'+Date.now()+'_'+myKey;
+        await set(ref(db,'portalMarks/'+id),{
+          phoneKey:myKey, testName:'Mock Quiz', subject,
+          cls:stu.cls, score:quizScore*20, maxMarks:100, date:Date.now()
+        });
+        showToast('Quiz score saved to your records! 🎓');
+      }
+    }
+
+    window.resetQuiz = function() {
+      document.getElementById('quiz-start').style.display='block';
+      document.getElementById('quiz-play').style.display='none';
+      document.getElementById('quiz-done').style.display='none';
+    };
+
+    // ═══════════════════════════════════════════
+    // AVATAR
+    // ═══════════════════════════════════════════
+    window.onAvatarFile = function(input) {
+      const file=input.files[0]; if(!file) return;
+      const reader=new FileReader();
+      reader.onload=e=>{
+        avatarPreviewData=e.target.result;
+        document.getElementById('avatarBigCircle').innerHTML=`<img src="${avatarPreviewData}" class="avatar-full" style="filter:${currentFilter}"/>`;
+        renderFilterPicker();
+      };
+      reader.readAsDataURL(file);
+    };
+
+    function renderFilterPicker() {
+      const el=document.getElementById('filterPicker'); if(!el) return;
+      el.innerHTML=AVATAR_FILTERS.map(f=>`
+        <button class="filter-chip ${currentFilter===f.value?'active':''}" onclick="pickFilter('${f.value}')">${f.name}</button>`).join('');
+    }
+
+    window.pickFilter = function(val) {
+      currentFilter=val;
+      const img=document.querySelector('#avatarBigCircle img');
+      if(img) img.style.filter=val;
+      renderFilterPicker();
+    };
+
+    window.saveAvatar = async function() {
+      if(!avatarPreviewData){ showToast('Choose a photo first',true); return; }
+      await set(ref(db,'portalStudents/'+myKey+'/photo'),avatarPreviewData);
+      await set(ref(db,'portalStudents/'+myKey+'/avatarFilter'),currentFilter);
+      avatarPreviewData=null;
+      showToast('✅ Avatar saved successfully!');
+      renderDashboard();
+    };
+
+    // ═══════════════════════════════════════════
+    // DOM READY
+    // ═══════════════════════════════════════════
+    document.addEventListener('DOMContentLoaded', ()=>{
+      initFirebase();
+      document.getElementById('loginPhone')?.addEventListener('keydown',e=>{ if(e.key==='Enter') submitLogin(); });
+    });
+  </script>
+
+  <style>
+    :root {
+      --navy:#060d1a; --navy2:#0d192d; --navy3:#112240;
+      --gold:#d4af37; --gold2:#ffd700;
+      --gold-grad:linear-gradient(135deg,#c5a028,#f3d060,#ffd700);
+      --white:#f5f6f8; --gray:#8f9cae; --gray2:#4b586e;
+      --green:#2ecc71; --red:#e74c3c; --blue:#3498db;
+      --glass:rgba(13,25,45,.65); --glass-b:rgba(212,175,55,.18);
+      --r-sm:8px; --r-md:14px; --r-lg:22px;
+      --ease:cubic-bezier(.25,.8,.25,1);
+    }
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{font-family:'Inter',system-ui,sans-serif;background:radial-gradient(circle at 50% 0%,#0d1e36,var(--navy) 70%);color:var(--white);min-height:100vh;overflow-x:hidden;}
+    h1,h2,h3,h4{font-family:'Outfit',system-ui,sans-serif;}
+    ::-webkit-scrollbar{width:5px;height:5px;}
+    ::-webkit-scrollbar-track{background:var(--navy);}
+    ::-webkit-scrollbar-thumb{background:var(--navy2);border-radius:10px;}
+    ::-webkit-scrollbar-thumb:hover{background:var(--gold);}
+
+    /* LOADER */
+    #loader{position:fixed;inset:0;background:rgba(6,13,26,.97);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;backdrop-filter:blur(10px);}
+    .loader-spin{width:54px;height:54px;border:3px solid rgba(212,175,55,.1);border-top-color:var(--gold);border-radius:50%;animation:spin .9s linear infinite;}
+    .loader-text{color:var(--gold2);font-family:'Outfit',sans-serif;font-size:.95rem;font-weight:600;letter-spacing:3px;animation:pulse-t 1.8s infinite;}
+
+    /* SCREENS */
+    .center-screen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;}
+
+    /* LOGIN CARD */
+    .login-card{background:linear-gradient(135deg,var(--navy2),var(--navy3));border:1px solid var(--glass-b);border-radius:var(--r-lg);padding:30px 26px;max-width:400px;width:100%;box-shadow:0 16px 40px rgba(0,0,0,.5);}
+    .login-logo{width:68px;height:68px;margin:0 auto 14px;display:block;border-radius:14px;animation:float 5s ease-in-out infinite;}
+    .login-title{text-align:center;font-size:1.35rem;font-weight:900;background:var(--gold-grad);-webkit-background-clip:text;-webkit-text-fill-color:transparent;letter-spacing:1.5px;margin-bottom:3px;}
+    .login-sub{text-align:center;font-size:.73rem;color:var(--gray);margin-bottom:22px;letter-spacing:.5px;}
+    .hint{font-size:.68rem;color:var(--gray);text-align:center;margin-top:14px;line-height:1.6;}
+    label{font-size:.7rem;color:var(--gray);display:block;margin-bottom:5px;font-weight:700;letter-spacing:1px;text-transform:uppercase;}
+    input,select{width:100%;padding:11px 14px;border-radius:var(--r-sm);border:1px solid rgba(212,175,55,.18);background:rgba(255,255,255,.03);color:var(--white);font-size:.88rem;margin-bottom:12px;outline:none;transition:border-color .2s,box-shadow .2s;font-family:inherit;}
+    input:focus,select:focus{border-color:var(--gold);background:rgba(255,255,255,.06);box-shadow:0 0 10px rgba(212,175,55,.14);}
+    select option{background:var(--navy2);color:var(--white);}
+    .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+
+    /* PENDING SCREEN */
+    .pending-card{background:linear-gradient(135deg,var(--navy2),var(--navy3));border:1px solid rgba(243,156,18,.3);border-radius:var(--r-lg);padding:32px 24px;max-width:380px;width:100%;text-align:center;}
+    .pending-icon{width:68px;height:68px;border-radius:50%;background:rgba(243,156,18,.1);border:2px solid rgba(243,156,18,.35);display:flex;align-items:center;justify-content:center;font-size:1.8rem;margin:0 auto 16px;}
+    .pending-title{font-size:1.1rem;font-weight:800;color:var(--gold2);margin-bottom:8px;font-family:'Outfit',sans-serif;}
+    .pending-msg{font-size:.76rem;color:var(--gray);line-height:1.65;margin-bottom:16px;}
+
+    /* BUTTONS */
+    .btn{padding:11px 22px;border-radius:var(--r-sm);font-size:.85rem;font-weight:700;cursor:pointer;border:none;transition:all .2s;letter-spacing:.4px;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-family:'Outfit',sans-serif;text-transform:uppercase;width:100%;text-decoration:none;}
+    .btn-gold{background:var(--gold-grad);color:#060d1a;box-shadow:0 4px 14px rgba(212,175,55,.22);}
+    .btn-gold:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(212,175,55,.38);}
+    .btn-outline{background:transparent;border:1.5px solid var(--gold);color:var(--gold);}
+    .btn-outline:hover{background:rgba(212,175,55,.08);transform:translateY(-1px);}
+    .btn-auto{width:auto;}
+
+    /* DASHBOARD HEADER */
+    .dash-header{background:rgba(6,13,26,.88);border-bottom:1px solid var(--gold);padding:13px 20px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:100;backdrop-filter:blur(16px);box-shadow:0 4px 24px rgba(0,0,0,.4);}
+    .header-circle{width:44px;height:44px;border-radius:50%;background:rgba(212,175,55,.1);border:2px solid rgba(212,175,55,.4);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;box-shadow:0 0 10px rgba(212,175,55,.15);}
+    .av-letter{font-weight:800;font-size:1.1rem;color:var(--gold2);}
+    .avatar-full{width:100%;height:100%;object-fit:cover;border-radius:50%;}
+    .h-name{font-size:.98rem;font-weight:700;color:var(--white);}
+    .h-meta{font-size:.68rem;color:var(--gray);margin-top:1px;}
+    .logout-btn{margin-left:auto;background:transparent;border:1px solid rgba(255,255,255,.15);color:var(--gray);font-size:.72rem;padding:6px 14px;border-radius:7px;cursor:pointer;font-weight:700;transition:all .2s;white-space:nowrap;}
+    .logout-btn:hover{border-color:var(--red);color:var(--red);}
+
+    /* TABS */
+    .stu-tabs{display:flex;background:rgba(13,25,45,.9);border-bottom:1px solid rgba(212,175,55,.18);position:sticky;top:71px;z-index:90;overflow-x:auto;}
+    .stu-tab{flex:1;min-width:60px;text-align:center;padding:13px 4px;font-size:.72rem;font-weight:700;cursor:pointer;color:var(--gray);border-bottom:3px solid transparent;text-transform:uppercase;letter-spacing:.5px;font-family:'Outfit',sans-serif;transition:all .2s;white-space:nowrap;}
+    .stu-tab.active{color:var(--gold2);border-bottom-color:var(--gold);}
+    .stu-page{display:none;animation:fade-in .3s var(--ease);}
+    .stu-page.active{display:block;}
+
+    /* CONTAINER */
+    .dash-container{max-width:480px;margin:0 auto;padding:22px 16px 40px;}
+
+    /* STATS */
+    .stats-grid2{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:18px;}
+    .stat-box2{background:rgba(212,175,55,.04);border:1px solid rgba(212,175,55,.14);border-radius:var(--r-md);padding:14px 10px;text-align:center;transition:transform .2s;}
+    .stat-box2:hover{transform:translateY(-3px);border-color:rgba(212,175,55,.3);}
+    .stat-num2{font-family:'Outfit',sans-serif;font-size:1.6rem;font-weight:900;color:var(--gold2);}
+    .stat-label2{font-size:.62rem;font-weight:700;color:var(--gray);margin-top:3px;letter-spacing:1px;text-transform:uppercase;}
+
+    /* INSIGHTS */
+    .insight-box{background:linear-gradient(135deg,rgba(212,175,55,.05),rgba(13,25,45,.35));border:1px solid rgba(212,175,55,.22);border-radius:var(--r-md);padding:16px;margin-bottom:16px;}
+    .insight-title{font-family:'Outfit',sans-serif;font-size:.82rem;font-weight:700;color:var(--gold2);margin-bottom:8px;text-transform:uppercase;letter-spacing:.5px;}
+    .insight-body{font-size:.78rem;color:var(--gray);line-height:1.55;}
+    .strength-text{color:#58d68d;font-weight:600;}
+    .target-text{color:#f5b041;font-weight:600;}
+    .info-banner{background:rgba(255,255,255,.02);border:1px dashed rgba(212,175,55,.15);border-radius:var(--r-sm);padding:12px 14px;font-size:.78rem;color:var(--gray);}
+
+    /* LIST ITEMS */
+    .section-lbl{font-family:'Outfit',sans-serif;font-size:.7rem;color:var(--gold2);text-transform:uppercase;letter-spacing:1px;font-weight:700;margin:14px 0 8px;}
+    .stu-item2{background:rgba(255,255,255,.025);border:1px solid rgba(212,175,55,.1);border-radius:var(--r-sm);padding:12px 14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;transition:all .2s;}
+    .stu-item2:hover{background:rgba(255,255,255,.04);border-color:rgba(212,175,55,.28);transform:translateX(3px);}
+    .item-title{font-size:.9rem;font-weight:700;}
+    .item-sub{font-size:.72rem;color:var(--gray);margin-top:3px;}
+    .item-score{font-size:1.1rem;font-weight:900;color:var(--gold2);}
+    .dl-icon{font-size:1.2rem;color:var(--gold);}
+    .pct-tag{font-size:.65rem;font-weight:700;padding:2px 7px;border-radius:10px;margin-top:3px;display:inline-block;}
+    .pct-pass{background:rgba(46,204,113,.12);color:#58d68d;border:1px solid rgba(46,204,113,.25);}
+    .pct-fail{background:rgba(231,76,60,.12);color:#ec7063;border:1px solid rgba(231,76,60,.25);}
+    .empty-s{text-align:center;padding:32px 16px;color:var(--gray);font-size:.85rem;border:1px dashed rgba(212,175,55,.12);border-radius:var(--r-md);background:rgba(255,255,255,.01);}
+
+    /* QUIZ */
+    .quiz-card{background:var(--glass);border:1px solid var(--glass-b);border-radius:var(--r-md);padding:22px;backdrop-filter:blur(12px);margin-bottom:16px;}
+    .quiz-card-title{font-family:'Outfit',sans-serif;font-size:1rem;font-weight:700;color:var(--gold2);margin-bottom:12px;text-transform:uppercase;letter-spacing:.8px;}
+    .quiz-meta{display:flex;justify-content:space-between;align-items:center;font-size:.78rem;color:var(--gray);margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.05);}
+    .quiz-clock{background:rgba(231,76,60,.1);color:#ec7063;padding:3px 10px;border-radius:10px;font-weight:700;border:1px solid rgba(231,76,60,.22);}
+    .quiz-clock.warning{animation:flash 1s infinite alternate;background:rgba(231,76,60,.25);}
+    .q-text{font-family:'Outfit',sans-serif;font-size:1.05rem;font-weight:600;margin-bottom:18px;line-height:1.4;}
+    .options{display:flex;flex-direction:column;gap:9px;}
+    .opt-btn{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:var(--r-sm);padding:12px 14px;font-size:.87rem;font-family:inherit;color:var(--white);text-align:left;cursor:pointer;transition:all .2s;}
+    .opt-btn:hover{background:rgba(212,175,55,.06);border-color:rgba(212,175,55,.35);transform:translateX(3px);}
+    .opt-btn.correct{background:rgba(46,204,113,.15);border-color:var(--green);color:#58d68d;}
+    .opt-btn.wrong{background:rgba(231,76,60,.15);border-color:var(--red);color:#ec7063;}
+    .quiz-subject-sel{margin-bottom:16px;}
+    .quiz-result-icon{font-size:3.5rem;text-align:center;margin-bottom:10px;}
+    .quiz-result-score{font-family:'Outfit',sans-serif;font-size:2.5rem;font-weight:900;text-align:center;color:var(--white);}
+    .quiz-result-pct{font-size:1rem;font-weight:700;color:var(--gold2);text-align:center;margin-bottom:20px;}
+
+    /* BADGES */
+    .badge-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;}
+    .badge-card{background:rgba(13,25,45,.5);border:1px solid rgba(255,255,255,.05);border-radius:var(--r-md);padding:18px 14px;text-align:center;cursor:pointer;transition:all .4s cubic-bezier(.25,.8,.25,1);}
+    .badge-card:hover{transform:translateY(-4px) scale(1.02);border-color:rgba(212,175,55,.35);box-shadow:0 12px 28px rgba(212,175,55,.1);}
+    .badge-card.unlocked{border-color:rgba(212,175,55,.3);background:linear-gradient(135deg,rgba(212,175,55,.06),rgba(13,25,45,.6));}
+    .badge-card.locked{filter:grayscale(.7);opacity:.65;}
+    .badge-icon-wrap{width:60px;height:60px;border-radius:50%;border:1px solid rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center;font-size:1.7rem;margin:0 auto 10px;background:rgba(255,255,255,.02);transition:all .4s;}
+    .badge-card.unlocked .badge-icon-wrap{border-color:var(--gold);background:rgba(212,175,55,.08);box-shadow:0 0 14px rgba(212,175,55,.2);animation:badge-glow 2s infinite;}
+    .badge-name{font-family:'Outfit',sans-serif;font-size:.78rem;font-weight:700;color:var(--gray);text-transform:uppercase;letter-spacing:.5px;}
+    .badge-card.unlocked .badge-name{color:var(--gold2);}
+    .badge-desc{font-size:.62rem;color:var(--gray2);margin-top:4px;line-height:1.3;}
+    .badge-unlocked-tag{background:rgba(46,204,113,.12);color:#58d68d;border:1px solid rgba(46,204,113,.25);font-size:.62rem;font-weight:700;padding:2px 8px;border-radius:10px;display:inline-block;margin-top:7px;}
+
+    /* AVATAR */
+    .avatar-section{text-align:center;padding:8px 0 20px;}
+    .avatar-big{width:130px;height:130px;border-radius:50%;border:2px solid var(--gold);display:flex;align-items:center;justify-content:center;margin:0 auto 18px;overflow:hidden;box-shadow:0 5px 20px rgba(0,0,0,.4),0 0 16px rgba(212,175,55,.1);}
+    .filter-picker{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin-bottom:14px;}
+    .filter-chip{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:5px 12px;font-size:.7rem;color:var(--gray);cursor:pointer;transition:all .2s;font-family:inherit;}
+    .filter-chip:hover,.filter-chip.active{background:rgba(212,175,55,.1);border-color:var(--gold);color:var(--gold2);}
+    .upload-label{display:inline-block;border:1.5px solid rgba(212,175,55,.3);border-radius:var(--r-sm);padding:10px 22px;font-size:.8rem;font-weight:700;cursor:pointer;color:var(--gold2);margin-bottom:14px;transition:all .2s;background:rgba(212,175,55,.02);}
+    .upload-label:hover{border-color:var(--gold);background:rgba(212,175,55,.07);}
+
+    /* TOAST */
+    .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(100px);background:var(--green);color:#060d1a;padding:11px 26px;border-radius:50px;font-weight:700;font-size:.88rem;z-index:1000;transition:transform .4s cubic-bezier(.175,.885,.32,1.275);box-shadow:0 10px 25px rgba(0,0,0,.5);display:flex;align-items:center;gap:8px;white-space:nowrap;}
+    .toast.show{transform:translateX(-50%) translateY(0);}
+    .toast.error{background:var(--red);color:#fff;}
+
+    /* ANIMATIONS */
+    @keyframes spin{to{transform:rotate(360deg);}}
+    @keyframes pulse-t{0%,100%{opacity:.8;}50%{opacity:.35;}}
+    @keyframes fade-in{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
+    @keyframes float{0%,100%{transform:translateY(0);}50%{transform:translateY(-8px);}}
+    @keyframes flash{from{opacity:1;}to{opacity:.3;}}
+    @keyframes badge-glow{0%,100%{box-shadow:0 0 10px rgba(212,175,55,.2);}50%{box-shadow:0 0 20px rgba(212,175,55,.45);}}
+
+    /* RESPONSIVE */
+    @media(max-width:480px){
+      .badge-grid{grid-template-columns:1fr 1fr;}
+      .stats-grid2{grid-template-columns:1fr 1fr 1fr;}
+    }
+  </style>
 </head>
 <body>
 
-  <!-- Live Sync Loading Overlay -->
+  <!-- LOADER -->
   <div id="loader">
     <div class="loader-spin"></div>
-    <div class="loader-text">CONNECTING TO ELITE DASHBOARD...</div>
+    <div class="loader-text">LOADING ELITE PORTAL...</div>
   </div>
 
-  <!-- ==================== SCREEN: STUDENT LOGIN ==================== -->
+  <!-- ══ SCREEN: LOGIN ══ -->
   <div class="center-screen" id="screen-login">
     <div class="login-card">
       <svg class="login-logo" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
@@ -32,173 +663,149 @@
         </defs>
         <rect width="120" height="120" rx="14" fill="url(#g1)"/>
         <path d="M60 14 L88 26 L88 62 Q88 84 60 97 Q32 84 32 62 L32 26 Z" fill="none" stroke="url(#g2)" stroke-width="3.5"/>
+        <path d="M60 20 L84 31 L84 62 Q84 81 60 93 Q36 81 36 62 L36 31 Z" fill="rgba(201,168,76,.1)"/>
         <text x="60" y="70" text-anchor="middle" font-family="Georgia,serif" font-size="31" font-weight="900" fill="url(#g2)">E</text>
+        <text x="60" y="108" text-anchor="middle" font-family="Arial,sans-serif" font-size="7.5" font-weight="700" fill="#c9a84c" letter-spacing="2">ELITE EDU</text>
       </svg>
       <div class="login-title">ELITE ACADEMY</div>
-      <div class="login-sub">Personalized Student Portal</div>
+      <div class="login-sub">Student Personal Dashboard</div>
 
-      <label>Mobile Number (Credentials Link)</label>
-      <input type="tel" id="loginPhone" placeholder="Enter Mobile Number"/>
+      <label>Mobile Number</label>
+      <input type="tel" id="loginPhone" placeholder="Enter registered phone number"/>
 
-      <label>Full Name (New students request only)</label>
-      <input type="text" id="loginName" placeholder="Full Student Name"/>
+      <label>Full Name (new students only)</label>
+      <input type="text" id="loginName" placeholder="Your full name"/>
 
       <div class="row2">
         <div>
-          <label>Grade Class</label>
-          <select id="loginClass">
-            <option value="">Std</option>
-            <option>9</option><option>10</option><option>11</option><option>12</option>
-          </select>
+          <label>Grade</label>
+          <select id="loginClass"><option value="">Std</option><option>9</option><option>10</option><option>11</option><option>12</option></select>
         </div>
         <div>
           <label>Stream</label>
-          <select id="loginStream">
-            <option value="">Select</option>
-            <option>Science</option><option>Commerce</option><option>General</option>
-          </select>
+          <select id="loginStream"><option value="">Select</option><option>Science</option><option>Commerce</option><option>General</option></select>
         </div>
       </div>
 
-      <button class="btn btn-gold" style="width:100%" onclick="submitLoginRequest()">Continue Access</button>
+      <button class="btn btn-gold" onclick="submitLogin()">Continue →</button>
       <p class="hint">
-        <b>New students:</b> Specify details and click Continue to register. Your staff administrator will review and grant credentials.
-        <br/><br/>
-        <b>Approved student:</b> Input your registered mobile number and tap Continue to enter immediately.
+        <b>Already approved?</b> Just enter your phone number and tap Continue.<br/><br/>
+        <b>New student?</b> Fill all fields to register. Your teacher will approve you shortly.
       </p>
     </div>
   </div>
 
-  <!-- ==================== SCREEN: PENDING PORTAL APPROVAL ==================== -->
+  <!-- ══ SCREEN: PENDING ══ -->
   <div class="center-screen" id="screen-pending" style="display:none">
-    <div class="login-card" style="text-align: center;">
+    <div class="pending-card">
       <div class="pending-icon">⏳</div>
-      <div class="pending-title">Credentials Review Pending</div>
-      <p class="pending-msg" style="font-size:0.78rem; margin-bottom:15px;">Your sign-up request has been transmitted. Access will be unlocked as soon as your teacher approves it.</p>
-      <div class="pending-name" id="pendingName" style="color:var(--gold-text); font-weight:700;"></div>
-      <div class="pending-meta" id="pendingMeta" style="font-size:0.75rem; color:var(--gray); margin-bottom:20px;"></div>
-      <button class="btn btn-outline" style="width:100%" onclick="logout()">Cancel & Go Back</button>
+      <div class="pending-title">Awaiting Approval</div>
+      <p class="pending-msg">Your request has been sent to your teacher. You will be able to log in as soon as it is approved.</p>
+      <div id="pendingName" style="font-size:.95rem;font-weight:700;color:var(--gold2);margin-bottom:3px;"></div>
+      <div id="pendingMeta" style="font-size:.74rem;color:var(--gray);margin-bottom:20px;"></div>
+      <button class="btn btn-outline" onclick="logout()">← Go Back</button>
     </div>
   </div>
 
-  <!-- ==================== SCREEN: MAIN STUDENT PORTAL DASHBOARD ==================== -->
+  <!-- ══ SCREEN: DASHBOARD ══ -->
   <div id="screen-dashboard" style="display:none">
-    
-    <!-- Unified Student Header Bar -->
-    <div class="header">
-      <div class="header-avatar" id="headerAvatar"></div>
-      <div class="header-text">
-        <h1 id="headerName">Student Profile</h1>
-        <p id="headerMeta">Loading Meta...</p>
+
+    <!-- Header -->
+    <div class="dash-header">
+      <div class="header-circle" id="hAvatar"><span class="av-letter">?</span></div>
+      <div>
+        <div class="h-name" id="hName">Student</div>
+        <div class="h-meta" id="hMeta">—</div>
       </div>
       <button class="logout-btn" onclick="logout()">🔒 Sign Out</button>
     </div>
 
-    <!-- Student Dashboard Navigation Tabs -->
+    <!-- Tabs -->
     <div class="stu-tabs">
-      <div class="stu-tab active" data-tab="home" onclick="setStudentTab('home')">🏠 Home</div>
-      <div class="stu-tab" data-tab="results" onclick="setStudentTab('results')">📋 Marks</div>
-      <div class="stu-tab" data-tab="lectures" onclick="setStudentTab('lectures')">📁 Vault</div>
-      <div class="stu-tab" data-tab="quiz" onclick="setStudentTab('quiz')">⚔️ Quiz</div>
-      <div class="stu-tab" data-tab="achievements" onclick="setStudentTab('achievements')">🏆 Badges</div>
-      <div class="stu-tab" data-tab="avatar" onclick="setStudentTab('avatar')">👤 Avatar</div>
+      <div class="stu-tab active" data-tab="home"         onclick="setTab('home')">🏠 Home</div>
+      <div class="stu-tab"        data-tab="results"      onclick="setTab('results')">📋 Results</div>
+      <div class="stu-tab"        data-tab="lectures"     onclick="setTab('lectures')">📁 Vault</div>
+      <div class="stu-tab"        data-tab="quiz"         onclick="setTab('quiz')">⚡ Quiz</div>
+      <div class="stu-tab"        data-tab="achievements" onclick="setTab('achievements')">🏆 Badges</div>
+      <div class="stu-tab"        data-tab="avatar"       onclick="setTab('avatar')">👤 Avatar</div>
     </div>
 
-    <!-- Central Workspace Container -->
-    <div class="container" style="max-width: 480px; padding-top: 25px;">
-      
-      <!-- SUBPAGE: HOME -->
+    <div class="dash-container">
+
+      <!-- HOME -->
       <div class="stu-page active" id="stupage-home"></div>
-      
-      <!-- SUBPAGE: RESULTS -->
+
+      <!-- RESULTS -->
       <div class="stu-page" id="stupage-results"></div>
-      
-      <!-- SUBPAGE: LECTURES VAULT -->
+
+      <!-- VAULT -->
       <div class="stu-page" id="stupage-lectures"></div>
-      
-      <!-- SUBPAGE: INTERACTIVE TIMED QUIZ -->
+
+      <!-- QUIZ -->
       <div class="stu-page" id="stupage-quiz">
-        
-        <!-- View 1: Quiz selector -->
-        <div id="quiz-start-view" class="card">
-          <div class="card-title">📐 Academic Practice Quiz</div>
-          <p style="font-size:0.78rem; color:var(--gray); margin-bottom:15px;">Challenge yourself with timed, 5-question mock tests to earn score history XP and unlock performance badges!</p>
-          
-          <label>Select Practice Subject</label>
-          <select id="quizSubjectSelect" style="margin-bottom:18px;">
+
+        <!-- Start Screen -->
+        <div class="quiz-card" id="quiz-start">
+          <div class="quiz-card-title">⚡ Practice Quiz Engine</div>
+          <p style="font-size:.78rem;color:var(--gray);margin-bottom:18px">Challenge yourself with a timed 5-question quiz! Your score is saved to your academic records.</p>
+          <label class="quiz-subject-sel">Select Subject</label>
+          <select id="quizSubjectSel" style="margin-bottom:18px">
             <option>Science</option>
             <option>Mathematics</option>
             <option>English</option>
           </select>
-          
-          <button class="btn btn-gold" style="width:100%" onclick="startPracticeQuiz(document.getElementById('quizSubjectSelect').value)">
-            ⚡ Begin 30s Practice Quiz
-          </button>
+          <button class="btn btn-gold" onclick="startQuiz(document.getElementById('quizSubjectSel').value)">Start 30s Quiz →</button>
         </div>
-        
-        <!-- View 2: Interactive Active Quiz Panel -->
-        <div id="quiz-play-view" class="card" style="display:none">
-          <div class="quiz-header">
-            <span id="quizQuestionCount" style="font-weight:700;">Question 1 of 5</span>
-            <span id="quizTimer" class="quiz-timer">⏱️ 30s</span>
+
+        <!-- Play Screen -->
+        <div class="quiz-card" id="quiz-play" style="display:none">
+          <div class="quiz-meta">
+            <span id="qCount" style="font-weight:700">Q1 of 5</span>
+            <span id="quizClock" class="quiz-clock">⏱ 30s</span>
           </div>
-          <div class="quiz-question-box">
-            <div id="quizQuestionText" class="question-text">Loading practice question details...</div>
-            <div id="quizOptionsGrid" class="options-grid"></div>
-          </div>
+          <div id="qText" class="q-text">Loading…</div>
+          <div id="qOptions" class="options"></div>
         </div>
-        
-        <!-- View 3: Score / Results overview -->
-        <div id="quiz-results-view" class="card" style="display:none; text-align: center; padding: 30px 20px;">
-          <div style="font-size:3.5rem; margin-bottom:12px;">🎉</div>
-          <h4 style="font-size:1.25rem; font-weight:800; color:var(--gold-text); margin-bottom:6px;">Quiz Completed!</h4>
-          <p style="font-size:0.8rem; color:var(--gray); margin-bottom:18px;">Your practice score has been logged to your records.</p>
-          
-          <div style="font-size:2.2rem; font-weight:900; color:var(--white);" id="quizScoreValue">0 / 5</div>
-          <div style="font-size:0.9rem; font-weight:700; color:var(--gold-glow); margin-bottom:20px;" id="quizScorePct">Score: 0%</div>
-          
-          <button class="btn btn-outline" style="width:100%" onclick="resetQuizRoster()">
-            ↩ Try Another Quiz
-          </button>
+
+        <!-- Results Screen -->
+        <div class="quiz-card" id="quiz-done" style="display:none;text-align:center;padding:30px 20px">
+          <div class="quiz-result-icon">🎉</div>
+          <div class="quiz-result-score" id="finalScore">0/5</div>
+          <div class="quiz-result-pct" id="finalPct">0%</div>
+          <p style="font-size:.76rem;color:var(--gray);margin-bottom:20px">Score saved to your academic history!</p>
+          <button class="btn btn-outline" onclick="resetQuiz()">↩ Try Another Quiz</button>
         </div>
 
       </div>
 
-      <!-- SUBPAGE: VIRTUAL ACHIEVEMENTS (BADGES) -->
+      <!-- ACHIEVEMENTS -->
       <div class="stu-page" id="stupage-achievements"></div>
 
-      <!-- SUBPAGE: PROFILE AVATAR EDITOR WITH CUSTOM FILTERS -->
+      <!-- AVATAR EDITOR -->
       <div class="stu-page" id="stupage-avatar">
-        <div class="card">
-          <div class="avatar-section">
-            <div class="section-lbl" style="margin-top:0">✨ Virtual Avatar Creator</div>
-            <p style="font-size: 0.74rem; color:var(--gray); margin-bottom:18px;">Upload a face portrait and select custom artistic filters to generate your premium portal avatar.</p>
-            
-            <div class="avatar-big-circle" id="avatarPreviewCircle">
-              <span style="font-size: 2.2rem;">👤</span>
-            </div>
-            
-            <!-- Filters button container loaded dynamically -->
-            <div id="avatarFiltersContainer" class="avatar-filters-container"></div>
-            
-            <label class="avatar-upload-label" style="display:inline-block; margin-top:10px;">
-              📁 Select Photo File
-              <input type="file" accept="image/*" onchange="handleAvatarFile(this)" style="display:none;"/>
-            </label>
-            <br/>
-            
-            <button class="btn btn-gold" style="max-width:240px; margin: 15px auto 0;" onclick="saveAvatar()">
-              ✨ Generate Premium Avatar
-            </button>
+        <div class="quiz-card" style="text-align:center;">
+          <div class="quiz-card-title">✨ Avatar Creator</div>
+          <p style="font-size:.74rem;color:var(--gray);margin-bottom:18px">Upload your photo and apply an artistic filter to create your unique portal identity.</p>
+
+          <div class="avatar-big" id="avatarBigCircle">
+            <span style="font-size:2.5rem">👤</span>
           </div>
+
+          <div class="filter-picker" id="filterPicker" style="display:none"></div>
+
+          <label class="upload-label">
+            📁 Choose Photo
+            <input type="file" accept="image/*" onchange="onAvatarFile(this); document.getElementById('filterPicker').style.display='flex'" style="display:none"/>
+          </label>
+
+          <br/>
+          <button class="btn btn-gold" style="max-width:240px;margin:12px auto 0" onclick="saveAvatar()">✨ Save Avatar</button>
         </div>
       </div>
 
-    </div>
-  </div>
+    </div><!-- /dash-container -->
+  </div><!-- /screen-dashboard -->
 
-  <!-- Centralized Toast alerts container -->
   <div class="toast" id="toast"></div>
-
 </body>
 </html>

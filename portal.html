@@ -7,6 +7,7 @@
   <title>Elite Academy – Student Portal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
     import { getDatabase, ref, set, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
@@ -32,6 +33,13 @@
     const state = {
       pendingRequests: {}, portalStudents: {},
       portalMarks: {}, lectures: {}, results: {}, students: {}
+    };
+
+    const SUBJECTS = {
+      '9': { Science: ['Mathematics', 'Science', 'Social Science', 'English', 'Hindi/Gujarati'], Commerce: ['Mathematics', 'Science', 'Social Science', 'English', 'Hindi/Gujarati'], General: ['Mathematics', 'Science', 'Social Science', 'English', 'Hindi/Gujarati'] },
+      '10': { Science: ['Mathematics', 'Science', 'Social Science', 'English', 'Hindi/Gujarati'], Commerce: ['Mathematics', 'Science', 'Social Science', 'English', 'Hindi/Gujarati'], General: ['Mathematics', 'Science', 'Social Science', 'English', 'Hindi/Gujarati'] },
+      '11': { Science: ['Physics', 'Chemistry', 'Mathematics', 'Biology', 'English'], Commerce: ['Accountancy', 'Business Studies', 'Economics', 'Mathematics', 'English'], General: ['English', 'Mathematics', 'Social Science', 'Computer Science', 'Physical Education'] },
+      '12': { Science: ['Physics', 'Chemistry', 'Mathematics', 'Biology', 'English'], Commerce: ['Accountancy', 'Business Studies', 'Economics', 'Mathematics', 'English'], General: ['English', 'Mathematics', 'Social Science', 'Computer Science', 'Physical Education'] }
     };
 
     let myKey = null;
@@ -331,6 +339,282 @@
           ? `<img src="${stu.photo}" class="avatar-full" style="filter:${stu.avatarFilter||''}"/>`
           : `<span style="font-size:2.4rem">👤</span>`;
       }
+
+      // ── 3D INSIGHTS TAB ──────────────────────────
+      const profile3dEl = document.getElementById('stupage-profile3d');
+      if (profile3dEl && profile3dEl.classList.contains('active')) {
+        render3DProfile();
+      }
+    }
+
+    // ═══════════════════════════════════════════
+    // 3D PROFILE & PERFORMANCE VISUALIZER
+    // ═══════════════════════════════════════════
+    let activeThreeScene = null;
+
+    function render3DProfile() {
+      if (!myKey || !state.portalStudents[myKey]) return;
+      const stu = state.portalStudents[myKey];
+      const classSubjs = SUBJECTS[stu.cls]?.[stu.stream] || SUBJECTS[stu.cls]?.General || ['Science', 'Mathematics', 'English'];
+      
+      // 1. Aggregate Marks by Subject (Quiz Marks + Formal Exam Results)
+      const subjectAverages = {};
+      classSubjs.forEach(sub => {
+        subjectAverages[sub] = { totalObt: 0, totalMax: 0 };
+      });
+
+      // Practice Quizzes
+      const pMarks = Object.values(state.portalMarks).filter(m => m.phoneKey === myKey);
+      pMarks.forEach(m => {
+        const matched = classSubjs.find(s => s.toLowerCase() === m.subject.toLowerCase()) || m.subject;
+        if (!subjectAverages[matched]) subjectAverages[matched] = { totalObt: 0, totalMax: 0 };
+        subjectAverages[matched].totalObt += m.score;
+        subjectAverages[matched].totalMax += m.maxMarks;
+      });
+
+      // Formal Exam Results
+      const myStudentId = Object.keys(state.students).find(sid => phoneKey(state.students[sid].phone) === myKey);
+      if (myStudentId) {
+        const formalResults = Object.values(state.results).filter(r => r.studentId === myStudentId);
+        formalResults.forEach(r => {
+          if (r.subjects && Array.isArray(r.subjects)) {
+            r.subjects.forEach(s => {
+              const matched = classSubjs.find(sub => sub.toLowerCase() === s.name.toLowerCase()) || s.name;
+              if (!subjectAverages[matched]) subjectAverages[matched] = { totalObt: 0, totalMax: 0 };
+              subjectAverages[matched].totalObt += s.obtained;
+              subjectAverages[matched].totalMax += s.max;
+            });
+          }
+        });
+      }
+
+      // Compute percentages
+      const data = Object.keys(subjectAverages).map(sub => {
+        const item = subjectAverages[sub];
+        const pct = item.totalMax > 0 ? Math.round((item.totalObt / item.totalMax) * 100) : 0;
+        return { subject: sub, percentage: pct, attempted: item.totalMax > 0 };
+      });
+
+      // 2. Render Legends below chart
+      const legendEl = document.getElementById('threejs-legend');
+      if (legendEl) {
+        legendEl.innerHTML = data.map((d, i) => {
+          let color = '#ec7063'; // failing or zero
+          if (d.percentage >= 75) color = '#f0c040'; // gold
+          else if (d.percentage >= 35) color = '#3498db'; // blue
+          return `
+            <div class="legend-item">
+              <span class="legend-dot" style="background:${color}; box-shadow: 0 0 6px ${color}88"></span>
+              <span style="font-weight:600; color:var(--white)">${esc(d.subject)}:</span>
+              <span>${d.attempted ? d.percentage + '%' : '— (No Tests)'}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // 3. Render Subject Improvement Recommendations
+      const recsListEl = document.getElementById('recommendationsList');
+      if (recsListEl) {
+        const recCards = data.map(d => {
+          let tier = 'critical';
+          let icon = '❌';
+          let tips = '';
+          
+          if (!d.attempted) {
+            tier = 'average';
+            icon = '✍️';
+            tips = `You haven't completed any practice tests or formal exams in ${d.subject} yet. Take a challenge in the Quiz tab to generate initial insights.`;
+          } else if (d.percentage >= 75) {
+            tier = 'excellent';
+            icon = '🌟';
+            tips = `Outstanding performance at ${d.percentage}%. You have a strong grasp of ${d.subject} concepts. Maintain this momentum and try testing yourself in advanced quiz levels.`;
+          } else if (d.percentage >= 35) {
+            tier = 'average';
+            icon = '⚠️';
+            tips = `Solid effort at ${d.percentage}%. Your concepts are partially solid but there's room to grow. Revise weak topics and target a 75%+ score on your next practice simulator.`;
+          } else {
+            tier = 'critical';
+            icon = '🚨';
+            tips = `Requires immediate revision (currently ${d.percentage}%). Spend dedicated study time reviewing fundamental formulas and theories. Schedule a doubts clearing session with your teacher.`;
+          }
+
+          return `
+            <div class="rec-card ${tier}">
+              <div class="rec-icon">${icon}</div>
+              <div class="rec-content">
+                <div class="rec-subject-lbl">${esc(d.subject)}</div>
+                <div>${esc(tips)}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+        recsListEl.innerHTML = recCards;
+      }
+
+      // 4. Draw 3D Bar Graph inside the container
+      initThreeJSGraph(data);
+    }
+
+    function initThreeJSGraph(chartData) {
+      const container = document.getElementById('threejs-profile-container');
+      if (!container || typeof THREE === 'undefined') return;
+      
+      // Clear previous canvas if any
+      container.innerHTML = '';
+      
+      // Cancel previous render loop if active to prevent memory leak
+      if (activeThreeScene) {
+        cancelAnimationFrame(activeThreeScene);
+        activeThreeScene = null;
+      }
+
+      const w = container.clientWidth, h = container.clientHeight || 320;
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(45, w / h, 1, 1000);
+      camera.position.set(0, 30, 80);
+      camera.lookAt(0, 0, 0);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      container.appendChild(renderer.domElement);
+
+      // Lights
+      scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+      const p1 = new THREE.PointLight(0xffd700, 2.0, 300);
+      p1.position.set(50, 60, 50);
+      scene.add(p1);
+      const p2 = new THREE.PointLight(0x3498db, 1.5, 300);
+      p2.position.set(-50, -50, 50);
+      scene.add(p2);
+
+      // Core Object Group
+      const group = new THREE.Group();
+      scene.add(group);
+
+      // Floor Grid Helper
+      const gridHelper = new THREE.GridHelper(80, 10, 0xd4af37, 0x1a3a6b);
+      gridHelper.position.y = -15;
+      group.add(gridHelper);
+
+      // Render Subject Columns
+      const spacing = 14;
+      const totalWidth = (chartData.length - 1) * spacing;
+      
+      chartData.forEach((d, i) => {
+        const x = i * spacing - totalWidth / 2;
+        
+        // Define Heights (Percentage scaled to max 30 units)
+        const maxBarHeight = 30;
+        const currentBarHeight = d.attempted ? (d.percentage / 100) * maxBarHeight : 1.5; // base default flat height
+        
+        // Define Colors based on performance
+        let barColor = 0xec7063; // critical/red
+        if (d.percentage >= 75) barColor = 0xd4af37; // gold
+        else if (d.percentage >= 35) barColor = 0x3498db; // blue
+
+        // 1. Outer wireframe box (Representing 100% capacity)
+        const outerGeo = new THREE.BoxGeometry(6.2, maxBarHeight, 6.2);
+        const outerMat = new THREE.MeshPhongMaterial({
+          color: 0x34495e,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.15
+        });
+        const outerMesh = new THREE.Mesh(outerGeo, outerMat);
+        outerMesh.position.set(x, -15 + maxBarHeight / 2, 0);
+        group.add(outerMesh);
+
+        // 2. Inner Solid Bar (Representing student's score)
+        const innerGeo = new THREE.BoxGeometry(5.8, currentBarHeight, 5.8);
+        const innerMat = new THREE.MeshPhongMaterial({
+          color: barColor,
+          shininess: 30,
+          transparent: true,
+          opacity: 0.9,
+          emissive: barColor,
+          emissiveIntensity: 0.15
+        });
+        const innerMesh = new THREE.Mesh(innerGeo, innerMat);
+        // Anchor the bottom of the solid bar to the floor
+        innerMesh.position.set(x, -15 + currentBarHeight / 2, 0);
+        group.add(innerMesh);
+      });
+
+      // Drag/Swipe Interaction logic
+      let isDragging = false;
+      let previousMousePosition = { x: 0, y: 0 };
+
+      // Mouse drag handlers
+      container.addEventListener('mousedown', e => {
+        isDragging = true;
+        previousMousePosition = { x: e.offsetX, y: e.offsetY };
+      });
+
+      container.addEventListener('mousemove', e => {
+        if (!isDragging) return;
+        const delta = {
+          x: e.offsetX - previousMousePosition.x,
+          y: e.offsetY - previousMousePosition.y
+        };
+        group.rotation.y += delta.x * 0.007;
+        group.rotation.x += delta.y * 0.007;
+        previousMousePosition = { x: e.offsetX, y: e.offsetY };
+      });
+
+      window.addEventListener('mouseup', () => { isDragging = false; });
+
+      // Touch swipe handlers
+      container.addEventListener('touchstart', e => {
+        isDragging = true;
+        const t = e.touches[0];
+        // Calculate offset relative to container
+        const rect = container.getBoundingClientRect();
+        previousMousePosition = { x: t.clientX - rect.left, y: t.clientY - rect.top };
+      });
+
+      container.addEventListener('touchmove', e => {
+        if (!isDragging) return;
+        const t = e.touches[0];
+        const rect = container.getBoundingClientRect();
+        const delta = {
+          x: (t.clientX - rect.left) - previousMousePosition.x,
+          y: (t.clientY - rect.top) - previousMousePosition.y
+        };
+        group.rotation.y += delta.x * 0.007;
+        group.rotation.x += delta.y * 0.007;
+        previousMousePosition = { x: t.clientX - rect.left, y: t.clientY - rect.top };
+      });
+
+      window.addEventListener('touchend', () => { isDragging = false; });
+
+      // Double click resets angle
+      container.addEventListener('dblclick', () => {
+        group.rotation.set(0, 0, 0);
+      });
+
+      // Animate Loop
+      function animate() {
+        activeThreeScene = requestAnimationFrame(animate);
+        
+        // Slow auto rotation if not dragging
+        if (!isDragging) {
+          group.rotation.y += 0.004;
+        }
+        
+        renderer.render(scene, camera);
+      }
+      
+      animate();
+
+      // Handle Resize
+      const resizeObserver = new ResizeObserver(() => {
+        const nw = container.clientWidth, nh = container.clientHeight || 320;
+        camera.aspect = nw / nh;
+        camera.updateProjectionMatrix();
+        renderer.setSize(nw, nh);
+      });
+      resizeObserver.observe(container);
     }
 
     // ═══════════════════════════════════════════
@@ -639,9 +923,98 @@
     @keyframes badge-glow{0%,100%{box-shadow:0 0 10px rgba(212,175,55,.2);}50%{box-shadow:0 0 20px rgba(212,175,55,.45);}}
 
     /* RESPONSIVE */
+    /* 3D PROFILE & PERFORMANCE GRAPH */
+    .profile3d-container {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .profile3d-card {
+      background: var(--glass);
+      border: 1px solid var(--glass-b);
+      border-radius: var(--r-md);
+      padding: 22px;
+      backdrop-filter: blur(12px);
+    }
+    .profile3d-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--gold2);
+      margin-bottom: 12px;
+      text-transform: uppercase;
+      letter-spacing: .8px;
+    }
+    .legend-container {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 15px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255,255,255,0.06);
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.76rem;
+      color: var(--gray);
+    }
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .recs-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .rec-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--r-sm);
+      font-size: 0.78rem;
+      line-height: 1.5;
+    }
+    .rec-card.excellent {
+      background: rgba(46, 204, 113, 0.08);
+      border: 1px solid rgba(46, 204, 113, 0.25);
+      color: #58d68d;
+    }
+    .rec-card.average {
+      background: rgba(243, 156, 18, 0.08);
+      border: 1px solid rgba(243, 156, 18, 0.25);
+      color: #f5b041;
+    }
+    .rec-card.critical {
+      background: rgba(231, 76, 60, 0.08);
+      border: 1px solid rgba(231, 76, 60, 0.25);
+      color: #ec7063;
+    }
+    .rec-icon {
+      font-size: 1.1rem;
+      line-height: 1;
+    }
+    .rec-content {
+      flex: 1;
+    }
+    .rec-subject-lbl {
+      font-weight: 700;
+      text-transform: uppercase;
+      font-size: 0.72rem;
+      margin-bottom: 2px;
+      letter-spacing: 0.5px;
+    }
+
     @media(max-width:480px){
       .badge-grid{grid-template-columns:1fr 1fr;}
       .stats-grid2{grid-template-columns:1fr 1fr 1fr;}
+      .legend-container{grid-template-columns:1fr;}
     }
   </style>
 </head>
@@ -724,6 +1097,7 @@
     <div class="stu-tabs">
       <div class="stu-tab active" data-tab="home"         onclick="setTab('home')">🏠 Home</div>
       <div class="stu-tab"        data-tab="results"      onclick="setTab('results')">📋 Results</div>
+      <div class="stu-tab"        data-tab="profile3d"    onclick="setTab('profile3d')">📈 3D Insights</div>
       <div class="stu-tab"        data-tab="lectures"     onclick="setTab('lectures')">📁 Vault</div>
       <div class="stu-tab"        data-tab="quiz"         onclick="setTab('quiz')">⚡ Quiz</div>
       <div class="stu-tab"        data-tab="achievements" onclick="setTab('achievements')">🏆 Badges</div>
@@ -737,6 +1111,26 @@
 
       <!-- RESULTS -->
       <div class="stu-page" id="stupage-results"></div>
+
+      <!-- 3D INSIGHTS -->
+      <div class="stu-page" id="stupage-profile3d">
+        <div class="profile3d-container">
+          <div class="profile3d-card">
+            <div class="profile3d-title">📈 3D Performance Graph</div>
+            <p style="font-size:0.72rem;color:var(--gray);margin-bottom:15px;line-height:1.4">
+              Here is an interactive 3D representation of your performance metrics. Drag/swipe to rotate. 
+              Double-click to reset view.
+            </p>
+            <div id="threejs-profile-container" style="width:100%; height:320px; border-radius:12px; background: rgba(10, 22, 40, 0.4); border: 1px solid rgba(212, 175, 55, 0.2); position:relative; overflow:hidden;"></div>
+            <div id="threejs-legend" class="legend-container"></div>
+          </div>
+          
+          <div class="profile3d-card">
+            <div class="profile3d-title">💡 Subject Improvement Recommendations</div>
+            <div id="recommendationsList" class="recs-list"></div>
+          </div>
+        </div>
+      </div>
 
       <!-- VAULT -->
       <div class="stu-page" id="stupage-lectures"></div>

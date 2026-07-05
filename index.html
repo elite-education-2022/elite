@@ -453,7 +453,7 @@
         const stu = state.students[r.studentId] || { name: 'Unknown', roll: '', class: '', stream: '' };
         return `<div class="stu-item" onclick="viewSlip('${r.id}')">
           <div class="stu-info">
-            <h3>${stu.name} <span class="roll-tag">#${stu.roll || '—'}</span></h3>
+            <h3><span class="clickable-name" onclick="event.stopPropagation(); viewStudentProfileByStudentId('${r.studentId}')">${stu.name}</span> <span class="roll-tag">#${stu.roll || '—'}</span></h3>
             <p>Std ${stu.class} | ${stu.stream} | ${r.exam}</p>
             <span class="badge ${getGrade(r.pct).c}">${r.grade} — ${r.pct}%</span>
           </div>
@@ -481,7 +481,7 @@
         const latest = sRes[0];
         return `<div class="stu-item">
           <div class="stu-info">
-            <h3>${s.name} <span class="roll-tag">#${s.roll || '—'}</span></h3>
+            <h3><span class="clickable-name" onclick="viewStudentProfileByStudentId('${s.id}')">${s.name}</span> <span class="roll-tag">#${s.roll || '—'}</span></h3>
             <p>Std ${s.class} | ${s.stream} | ${s.year}</p>
             ${latest ? `<span class="badge ${getGrade(latest.pct).c}">${latest.exam}: ${latest.pct}%</span>` : '<span class="badge badge-none">No results yet</span>'}
           </div>
@@ -511,7 +511,7 @@
         const stu = state.students[r.studentId] || { name: 'Unknown', roll: '', class: '', stream: '' };
         return `<div class="stu-item">
           <div class="stu-info" style="flex:1">
-            <h3>${stu.name} <span class="roll-tag">#${stu.roll || '—'}</span></h3>
+            <h3><span class="clickable-name" onclick="viewStudentProfileByStudentId('${r.studentId}')">${stu.name}</span> <span class="roll-tag">#${stu.roll || '—'}</span></h3>
             <p>Std ${stu.class} ${stu.stream} | ${r.exam}</p>
             <span class="badge ${getGrade(r.pct).c}">${r.grade} — ${r.pct}% &nbsp;${r.passed ? '<span class="pass">✓ PASS</span>' : '<span class="fail">✗ FAIL</span>'}</span>
           </div>
@@ -545,7 +545,7 @@
         return `<div class="rank-card rank-${Math.min(i + 1, 4)}">
           <div class="rank-num">${medal}</div>
           <div style="flex:1">
-            <div style="font-weight:700;font-size:0.95rem">${stu.name}</div>
+            <div style="font-weight:700;font-size:0.95rem"><span class="clickable-name" onclick="viewStudentProfileByStudentId('${r.studentId}')">${stu.name}</span></div>
             <div class="rank-sub">Std ${stu.class} ${stu.stream} · ${r.exam}</div>
           </div>
           <div style="text-align:right">
@@ -581,7 +581,7 @@
           <div class="stu-item">
             <div class="stu-info" style="display:flex;align-items:center;gap:12px">
               ${s.photo ? `<img src="${s.photo}" class="avatar-sm" style="filter:${s.avatarFilter || ''}"/>` : `<div class="avatar-sm avatar-initial">${s.name.charAt(0)}</div>`}
-              <div><h3>${s.name}</h3><p>${s.phone} | Std ${s.cls} ${s.stream}</p></div>
+              <div><h3><span class="clickable-name" onclick="viewStudentProfileByPortalKey('${key}')">${s.name}</span></h3><p>${s.phone} | Std ${s.cls} ${s.stream}</p></div>
             </div>
             <button class="btn btn-red btn-sm" onclick="removePortalStu('${key}')">Revoke Access</button>
           </div>`).join('') : '<div class="empty">No approved portal students yet.</div>';
@@ -698,9 +698,169 @@
     };
     window.rejectReq = async function (key) { await remove(ref(db, 'pendingRequests/' + key)); showToast('Request rejected.'); };
     window.removePortalStu = async function (key) { if (!confirm('Revoke portal access?')) return; await remove(ref(db, 'portalStudents/' + key)); showToast('Access revoked.'); };
+    window.enrollAllPortalStudents = async function () {
+      let count = 0;
+      for (const [key, s] of Object.entries(state.portalStudents)) {
+        const cleanPhone = s.phone.replace(/\D/g, '');
+        const exists = Object.values(state.students).some(stu => (stu.phone || '').replace(/\D/g, '').slice(-10) === cleanPhone.slice(-10));
+        if (!exists) {
+          const studentId = 'stu_' + key;
+          await set(ref(db, 'students/' + studentId), {
+            id: studentId,
+            name: s.name,
+            roll: '',
+            class: s.cls,
+            stream: s.stream,
+            year: '2024-25',
+            phone: s.phone,
+            addedOn: new Date().toLocaleDateString('en-IN')
+          });
+          count++;
+        }
+      }
+      if (count > 0) {
+        showToast(`Successfully enrolled ${count} portal student(s) to dashboard! ✅`);
+        renderAll();
+      } else {
+        showToast('All approved portal students are already enrolled. 👍');
+      }
+    };
     window.sharePortalLink = function () {
       const msg = `🎓 *Elite Education — Student Portal*\n\nAccess results, study notes & more!\n\n👉 ${PORTAL_URL}\n\n_Elite Education, Ahmedabad_`;
       window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+    };
+    window.closeProfileModal = function () {
+      document.getElementById('profileModal').classList.remove('show');
+    };
+    window.viewStudentProfileByStudentId = function (studentId) {
+      const stu = state.students[studentId];
+      if (!stu) { showToast('Student record not found', true); return; }
+      const key = phoneKey(stu.phone);
+      const portalStu = state.portalStudents[key];
+      openStudentProfileModal(stu, portalStu, key);
+    };
+    window.viewStudentProfileByPortalKey = function (key) {
+      const portalStu = state.portalStudents[key];
+      if (!portalStu) { showToast('Portal record not found', true); return; }
+      const stu = Object.values(state.students).find(s => phoneKey(s.phone) === key) || {
+        id: '',
+        name: portalStu.name,
+        roll: '—',
+        class: portalStu.cls,
+        stream: portalStu.stream,
+        year: '2024-25',
+        phone: portalStu.phone,
+        addedOn: '—'
+      };
+      openStudentProfileModal(stu, portalStu, key);
+    };
+    function openStudentProfileModal(stu, portalStu, key) {
+      const avatarHtml = portalStu && portalStu.photo
+        ? `<img src="${portalStu.photo}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;filter:${portalStu.avatarFilter || ''}"/>`
+        : `<span style="font-size:2rem;font-weight:800;color:var(--gold2)">${stu.name.charAt(0)}</span>`;
+      const statusText = portalStu
+        ? `<span style="color:var(--green);font-weight:700">✓ Portal Active</span>`
+        : `<span style="color:var(--gray)">Manual Only</span>`;
+      const pMarks = Object.values(state.portalMarks).filter(m => m.phoneKey === key);
+      const quizCount = pMarks.length;
+      const quizAvg = quizCount
+        ? Math.round(pMarks.reduce((a, m) => a + (m.score / m.maxMarks * 100), 0) / quizCount) + '%'
+        : '—';
+      const formalResults = stu.id ? Object.values(state.results).filter(r => r.studentId === stu.id) : [];
+      const examCount = formalResults.length;
+      const examAvg = examCount
+        ? Math.round(formalResults.reduce((a, r) => a + r.pct, 0) / examCount) + '%'
+        : '—';
+      let strength = 'No data';
+      let target = 'No data';
+      if (pMarks.length > 0) {
+        const subjectData = {};
+        pMarks.forEach(m => {
+          const s = subjectData[m.subject] = subjectData[m.subject] || { obt: 0, max: 0 };
+          s.obt += m.score; s.max += m.maxMarks;
+        });
+        const avgs = Object.keys(subjectData).map(s => ({ s, pct: (subjectData[s].obt / subjectData[s].max) * 100 })).sort((a, b) => b.pct - a.pct);
+        const top = avgs[0], bot = avgs[avgs.length - 1];
+        strength = top.pct >= 75 ? `Excelling in ${top.s} (${Math.round(top.pct)}%)` : `Performing best in ${top.s} (${Math.round(top.pct)}%)`;
+        target = (bot && bot.pct < 60) ? `Reinforce concepts in ${bot.s} — currently ${Math.round(bot.pct)}%` : 'Consistent across subjects';
+      }
+      const quizItemsHtml = pMarks.length
+        ? pMarks.slice().reverse().map(m => `
+          <div style="font-size:0.75rem;border-bottom:1px solid rgba(255,255,255,0.04);padding:6px 0;display:flex;justify-content:space-between">
+            <div>
+              <b style="color:var(--white)">${esc(m.testName)}</b>
+              <div style="font-size:0.65rem;color:var(--gray)">${esc(m.subject)}</div>
+            </div>
+            <b style="color:var(--gold2)">${m.score}/${m.maxMarks}</b>
+          </div>`).join('')
+        : '<div style="font-size:0.72rem;color:var(--gray);text-align:center;padding:15px;">No practice tests</div>';
+      const examItemsHtml = formalResults.length
+        ? formalResults.slice().reverse().map(r => `
+          <div style="font-size:0.75rem;border-bottom:1px solid rgba(255,255,255,0.04);padding:6px 0;display:flex;justify-content:space-between;cursor:pointer" onclick="closeProfileModal();viewSlip('${r.id}')" title="Tap to view slip">
+            <div>
+              <b style="color:var(--white);text-decoration:underline">${esc(r.exam)}</b>
+              <div style="font-size:0.65rem;color:var(--gray)">${r.date}</div>
+            </div>
+            <b class="${r.passed ? 'pass' : 'fail'}">${r.pct}% (${r.grade})</b>
+          </div>`).join('')
+        : '<div style="font-size:0.72rem;color:var(--gray);text-align:center;padding:15px;">No formal exams</div>';
+      const joinedOn = portalStu && portalStu.approvedAt
+        ? new Date(portalStu.approvedAt).toLocaleDateString('en-IN')
+        : (stu.addedOn || '—');
+      document.getElementById('profileContent').innerHTML = `
+        <div style="display:flex;gap:20px;align-items:center;margin-bottom:20px;flex-wrap:wrap">
+          <div style="width:90px;height:90px;border-radius:50%;border:2px solid var(--gold);overflow:hidden;flex-shrink:0;background:rgba(212,175,55,0.06);display:flex;align-items:center;justify-content:center">
+            ${avatarHtml}
+          </div>
+          <div style="flex:1;min-width:200px">
+            <h2 style="font-size:1.4rem;color:var(--white);margin-bottom:4px">${esc(stu.name)}</h2>
+            <div style="font-size:0.8rem;color:var(--gold2);margin-bottom:6px">Std ${esc(stu.class)} — ${esc(stu.stream)} (${esc(stu.year)})</div>
+            <div style="font-size:0.75rem;color:var(--gray)">Roll No: <b style="color:var(--white)">${esc(stu.roll || '—')}</b> &nbsp;·&nbsp; Phone: <b style="color:var(--white)">${esc(stu.phone || '—')}</b></div>
+            <div style="font-size:0.7rem;color:var(--gray);margin-top:4px">Registration: ${statusText} &nbsp;·&nbsp; Joined: ${joinedOn}</div>
+          </div>
+        </div>
+        <hr style="border:none;border-top:1px solid rgba(255,255,255,0.08);margin-bottom:16px"/>
+        <div class="stats-grid" style="grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px">
+          <div class="stat-box" style="padding:10px">
+            <div class="stat-num" style="font-size:1.2rem">${quizCount}</div>
+            <div class="stat-label" style="font-size:0.6rem">Quizzes</div>
+          </div>
+          <div class="stat-box" style="padding:10px">
+            <div class="stat-num" style="font-size:1.2rem">${quizAvg}</div>
+            <div class="stat-label" style="font-size:0.6rem">Quiz Avg</div>
+          </div>
+          <div class="stat-box" style="padding:10px">
+            <div class="stat-num" style="font-size:1.2rem">${examCount}</div>
+            <div class="stat-label" style="font-size:0.6rem">Exams</div>
+          </div>
+          <div class="stat-box" style="padding:10px">
+            <div class="stat-num" style="font-size:1.2rem">${examAvg}</div>
+            <div class="stat-label" style="font-size:0.6rem">Exam Avg</div>
+          </div>
+        </div>
+        <div class="card" style="padding:12px;margin-bottom:16px;background:rgba(212,175,55,0.03)">
+          <div style="font-size:0.72rem;color:var(--gold2);font-weight:700;text-transform:uppercase;margin-bottom:6px">💡 Academic Profile</div>
+          <div style="font-size:0.78rem;color:var(--gray);line-height:1.55">
+            • 📈 <b style="color:var(--white)">Subject Strength:</b> ${esc(strength)}<br/>
+            • 🎯 <b style="color:var(--white)">Revision Target:</b> ${esc(target)}
+          </div>
+        </div>
+        <div class="row2">
+          <div>
+            <div class="section-lbl" style="margin-top:0">Practice Tests (Quizzes)</div>
+            <div style="max-height:160px;overflow-y:auto;border:1px solid rgba(255,255,255,0.05);border-radius:6px;padding:6px;background:rgba(0,0,0,0.15)">
+              ${quizItemsHtml}
+            </div>
+          </div>
+          <div>
+            <div class="section-lbl" style="margin-top:0">Formal Exam Slips</div>
+            <div style="max-height:160px;overflow-y:auto;border:1px solid rgba(255,255,255,0.05);border-radius:6px;padding:6px;background:rgba(0,0,0,0.15)">
+              ${examItemsHtml}
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('profileModal').classList.add('show');
     };
 
     // ═══════════════════════════════════════════
@@ -761,6 +921,80 @@
       document.getElementById('bulkGridArea').innerHTML = '';
       document.getElementById('bulkTestName').value = '';
       document.getElementById('bulkSubject').value = '';
+    };
+
+    window.setMarksView = function (view) {
+      const isSingle = view === 'single';
+      document.getElementById('marksSingleView').style.display = isSingle ? 'block' : 'none';
+      document.getElementById('marksBulkView').style.display = isSingle ? 'none' : 'block';
+
+      const singleBtn = document.getElementById('marksBtnSingle');
+      const bulkBtn = document.getElementById('marksBtnBulk');
+      if (isSingle) {
+        singleBtn.classList.remove('btn-outline');
+        singleBtn.classList.add('btn-gold');
+        bulkBtn.classList.remove('btn-gold');
+        bulkBtn.classList.add('btn-outline');
+      } else {
+        bulkBtn.classList.remove('btn-outline');
+        bulkBtn.classList.add('btn-gold');
+        singleBtn.classList.remove('btn-gold');
+        singleBtn.classList.add('btn-outline');
+      }
+    };
+
+    let dbulkRows = [], dbulkTestMeta = {};
+    window.loadDashboardBulkRoster = function () {
+      const testName = document.getElementById('dbulkTestName').value.trim();
+      const subject = document.getElementById('dbulkSubject').value.trim();
+      const maxMarks = parseInt(document.getElementById('dbulkMaxMarks').value) || 100;
+      const cls = document.getElementById('dbulkClassSelect').value;
+      const stream = document.getElementById('dbulkStreamSelect').value;
+      if (!testName || !subject) { showToast('Enter test name & subject!', true); return; }
+
+      const roster = Object.values(state.students).filter(s => s.class === cls && (!stream || s.stream === stream));
+      if (!roster.length) { showToast('No students in this class roster!', true); return; }
+
+      dbulkTestMeta = { testName, subject, maxMarks, cls, stream };
+      dbulkRows = roster.map(s => ({ key: phoneKey(s.phone || s.id), name: s.name }));
+
+      document.getElementById('dbulkGridArea').innerHTML = `
+        <p class="section-lbl">${testName} · ${subject} · Max ${maxMarks}</p>
+        ${dbulkRows.map(r => `
+          <div class="bulk-roster-row">
+            <span style="flex:1;font-size:0.85rem;font-weight:600">${r.name}</span>
+            <input type="number" class="dbulk-score" data-key="${r.key}" placeholder="Score" min="0" max="${maxMarks}" style="width:100px;margin-bottom:0"/>
+          </div>`).join('')}
+        <button class="btn btn-gold" style="margin-top:12px;width:100%" onclick="saveDashboardBulkMarks()">💾 Save All Marks</button>`;
+    };
+
+    window.saveDashboardBulkMarks = async function () {
+      const inputs = document.querySelectorAll('.dbulk-score');
+      const entries = [];
+      inputs.forEach(inp => {
+        const v = inp.value;
+        if (v !== '' && !isNaN(parseFloat(v))) {
+          const key = inp.getAttribute('data-key');
+          entries.push({
+            id: 'pm_' + Date.now() + '_' + key,
+            data: {
+              phoneKey: key,
+              testName: dbulkTestMeta.testName,
+              subject: dbulkTestMeta.subject,
+              cls: dbulkTestMeta.cls,
+              score: parseFloat(v),
+              maxMarks: dbulkTestMeta.maxMarks,
+              date: Date.now()
+            }
+          });
+        }
+      });
+      if (!entries.length) { showToast('Enter at least one score!', true); return; }
+      for (const e of entries) await set(ref(db, 'portalMarks/' + e.id), e.data);
+      showToast(`✅ Saved marks for ${entries.length} students!`);
+      document.getElementById('dbulkGridArea').innerHTML = '';
+      document.getElementById('dbulkTestName').value = '';
+      document.getElementById('dbulkSubject').value = '';
     };
 
     // ═══════════════════════════════════════════
@@ -2301,6 +2535,18 @@
         transform: translateY(-8px);
       }
     }
+
+    .clickable-name {
+      cursor: pointer;
+      text-decoration: underline;
+      text-decoration-style: dashed;
+      text-underline-offset: 4px;
+      transition: color 0.2s;
+    }
+    .clickable-name:hover {
+      color: var(--gold2);
+      text-decoration-style: solid;
+    }
   </style>
 </head>
 
@@ -2666,7 +2912,10 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-title">👥 Student Roster</div>
+          <div class="card-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>👥 Student Roster</span>
+            <button class="btn btn-outline btn-sm" onclick="enrollAllPortalStudents()">🔄 Enroll All Portal Students</button>
+          </div>
           <div class="filter-row">
             <select id="sfClass">
               <option value="">All Classes</option>
@@ -2689,58 +2938,107 @@
 
       <!-- MARKS -->
       <div class="page" id="page-marks">
-        <div class="card">
-          <div class="card-title">🔍 Select Student</div>
-          <div class="row3">
-            <div><label>Class</label><select id="mClass" onchange="filterStudentsForMarks()">
-                <option value="">All</option>
-                <option>9</option>
-                <option>10</option>
-                <option>11</option>
-                <option>12</option>
-              </select></div>
-            <div><label>Stream</label><select id="mStream" onchange="filterStudentsForMarks()">
-                <option value="">All</option>
-                <option>Science</option>
-                <option>Commerce</option>
-                <option>General</option>
-              </select></div>
-            <div><label>Exam Type</label><select id="mExam">
-                <option>Unit Test 1</option>
-                <option>Unit Test 2</option>
-                <option>Mid-Term</option>
-                <option>Pre-Board</option>
-                <option>Final Exam</option>
-              </select></div>
+        <div class="btn-row" style="margin-top:0;margin-bottom:15px;gap:8px;justify-content:flex-start">
+          <button class="btn btn-gold btn-sm" id="marksBtnSingle" onclick="setMarksView('single')">✏️ Single Student</button>
+          <button class="btn btn-outline btn-sm" id="marksBtnBulk" onclick="setMarksView('bulk')">📊 Bulk Class Roster</button>
+        </div>
+
+        <div id="marksSingleView">
+          <div class="card">
+            <div class="card-title">🔍 Select Student</div>
+            <div class="row3">
+              <div><label>Class</label><select id="mClass" onchange="filterStudentsForMarks()">
+                  <option value="">All</option>
+                  <option>9</option>
+                  <option>10</option>
+                  <option>11</option>
+                  <option>12</option>
+                </select></div>
+              <div><label>Stream</label><select id="mStream" onchange="filterStudentsForMarks()">
+                  <option value="">All</option>
+                  <option>Science</option>
+                  <option>Commerce</option>
+                  <option>General</option>
+                </select></div>
+              <div><label>Exam Type</label><select id="mExam">
+                  <option>Unit Test 1</option>
+                  <option>Unit Test 2</option>
+                  <option>Mid-Term</option>
+                  <option>Pre-Board</option>
+                  <option>Final Exam</option>
+                </select></div>
+            </div>
+            <label>Select Student</label>
+            <select id="mStudent" onchange="loadStudentMarks()">
+              <option value="">-- Select Student --</option>
+            </select>
+            <div><label>Entered By (Teacher)</label><input id="mTeacher" placeholder="Teacher name" /></div>
           </div>
-          <label>Select Student</label>
-          <select id="mStudent" onchange="loadStudentMarks()">
-            <option value="">-- Select Student --</option>
-          </select>
-          <div><label>Entered By (Teacher)</label><input id="mTeacher" placeholder="Teacher name" /></div>
+          <div class="card" id="marksCard" style="display:none">
+            <div class="card-title" id="marksCardTitle">📚 Subject Marks</div>
+            <p class="section-lbl" style="margin-top:0">Enter marks obtained and maximum marks per subject</p>
+            <table class="subj-table">
+              <thead>
+                <tr>
+                  <th>Subject</th>
+                  <th>Marks Obtained</th>
+                  <th>Max Marks</th>
+                </tr>
+              </thead>
+              <tbody id="marksRows"></tbody>
+            </table>
+            <div style="margin-top:12px"><button class="btn btn-outline btn-sm" onclick="addExtraSubject()">➕ Add Subject
+                Row</button></div>
+          </div>
+          <div class="card" id="remarkCardM" style="display:none">
+            <div class="card-title">💬 Teacher Remark</div>
+            <textarea id="mRemark" rows="2" placeholder="Remark for student..."></textarea>
+            <div class="btn-row">
+              <button class="btn btn-gold" onclick="saveMarks()">💾 Save Result</button>
+              <button class="btn btn-outline" onclick="clearMarksForm()">🔄 Clear</button>
+            </div>
+          </div>
         </div>
-        <div class="card" id="marksCard" style="display:none">
-          <div class="card-title" id="marksCardTitle">📚 Subject Marks</div>
-          <p class="section-lbl" style="margin-top:0">Enter marks obtained and maximum marks per subject</p>
-          <table class="subj-table">
-            <thead>
-              <tr>
-                <th>Subject</th>
-                <th>Marks Obtained</th>
-                <th>Max Marks</th>
-              </tr>
-            </thead>
-            <tbody id="marksRows"></tbody>
-          </table>
-          <div style="margin-top:12px"><button class="btn btn-outline btn-sm" onclick="addExtraSubject()">➕ Add Subject
-              Row</button></div>
-        </div>
-        <div class="card" id="remarkCardM" style="display:none">
-          <div class="card-title">💬 Teacher Remark</div>
-          <textarea id="mRemark" rows="2" placeholder="Remark for student..."></textarea>
-          <div class="btn-row">
-            <button class="btn btn-gold" onclick="saveMarks()">💾 Save Result</button>
-            <button class="btn btn-outline" onclick="clearMarksForm()">🔄 Clear</button>
+
+        <div id="marksBulkView" style="display:none">
+          <div class="card">
+            <div class="card-title">📊 Bulk Add Marks (Roster)</div>
+            <div class="row2">
+              <div>
+                <label>Test Name</label>
+                <input id="dbulkTestName" placeholder="Test name (e.g. Unit Test 1)" />
+              </div>
+              <div>
+                <label>Subject</label>
+                <input id="dbulkSubject" placeholder="Subject" />
+              </div>
+            </div>
+            <div class="row3">
+              <div>
+                <label>Class</label>
+                <select id="dbulkClassSelect">
+                  <option>9</option>
+                  <option>10</option>
+                  <option>11</option>
+                  <option>12</option>
+                </select>
+              </div>
+              <div>
+                <label>Stream</label>
+                <select id="dbulkStreamSelect">
+                  <option value="">All</option>
+                  <option>Science</option>
+                  <option>Commerce</option>
+                  <option>General</option>
+                </select>
+              </div>
+              <div>
+                <label>Max Marks</label>
+                <input id="dbulkMaxMarks" type="number" placeholder="Max marks" value="100" />
+              </div>
+            </div>
+            <button class="btn btn-outline" style="width:100%;margin-bottom:10px" onclick="loadDashboardBulkRoster()">Load Class Roster</button>
+            <div id="dbulkGridArea"></div>
           </div>
         </div>
       </div>
@@ -2822,7 +3120,10 @@
       <!-- PORTAL USERS -->
       <div class="page" id="page-portalstudents">
         <div class="card">
-          <div class="card-title">📱 Approved Portal Students</div>
+          <div class="card-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>📱 Approved Portal Students</span>
+            <button class="btn btn-outline btn-sm" onclick="enrollAllPortalStudents()">🔄 Enroll All to Dashboard</button>
+          </div>
           <div id="portalStudentList"></div>
         </div>
         <div class="card">
@@ -2890,6 +3191,17 @@
       </div>
       <div id="slipContent"></div>
       <div id="imgLoadingMsg"></div>
+    </div>
+  </div>
+
+  <!-- PROFILE MODAL -->
+  <div class="modal-overlay" id="profileModal">
+    <div class="modal" style="max-width: 580px;">
+      <div class="modal-header">
+        <span class="modal-title">👤 Student Profile Details</span>
+        <button class="close-btn" onclick="closeProfileModal()">✕</button>
+      </div>
+      <div id="profileContent" style="padding: 10px 0;"></div>
     </div>
   </div>
 

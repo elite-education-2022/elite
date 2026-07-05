@@ -347,6 +347,119 @@
       }
     }
 
+    window.closeProfileModal = function () {
+      document.getElementById('profileModal').style.display = 'none';
+    };
+
+    window.viewMyProfile = function () {
+      if (!myKey || !state.portalStudents[myKey]) return;
+      const stu = state.portalStudents[myKey];
+      const classSubjs = SUBJECTS[stu.cls]?.[stu.stream] || SUBJECTS[stu.cls]?.General || ['Science', 'Mathematics', 'English'];
+      const pMarks = Object.values(state.portalMarks).filter(m => m.phoneKey === myKey);
+      const quizCount = pMarks.length;
+      const quizAvg = quizCount
+        ? Math.round(pMarks.reduce((a, m) => a + (m.score / m.maxMarks * 100), 0) / quizCount) + '%'
+        : '—';
+      const myStudentId = Object.keys(state.students).find(sid => phoneKey(state.students[sid].phone) === myKey);
+      const formalResults = myStudentId ? Object.values(state.results).filter(r => r.studentId === myStudentId) : [];
+      const examCount = formalResults.length;
+      const examAvg = examCount
+        ? Math.round(formalResults.reduce((a, r) => a + r.pct, 0) / examCount) + '%'
+        : '—';
+      let strength = 'No data';
+      let target = 'No data';
+      if (pMarks.length > 0) {
+        const subjectData = {};
+        pMarks.forEach(m => {
+          const s = subjectData[m.subject] = subjectData[m.subject] || { obt: 0, max: 0 };
+          s.obt += m.score; s.max += m.maxMarks;
+        });
+        const avgs = Object.keys(subjectData).map(s => ({ s, pct: (subjectData[s].obt / subjectData[s].max) * 100 })).sort((a, b) => b.pct - a.pct);
+        const top = avgs[0], bot = avgs[avgs.length - 1];
+        strength = top.pct >= 75 ? `Excelling in ${top.s} (${Math.round(top.pct)}%)` : `Performing best in ${top.s} (${Math.round(top.pct)}%)`;
+        target = (bot && bot.pct < 60) ? `Reinforce concepts in ${bot.s} — currently ${Math.round(bot.pct)}%` : 'Consistent across subjects';
+      }
+      const quizItemsHtml = pMarks.length
+        ? pMarks.slice().reverse().map(m => `
+          <div style="font-size:0.75rem;border-bottom:1px solid rgba(255,255,255,0.04);padding:6px 0;display:flex;justify-content:space-between">
+            <div>
+              <b style="color:var(--white)">${esc(m.testName)}</b>
+              <div style="font-size:0.65rem;color:var(--gray)">${esc(m.subject)}</div>
+            </div>
+            <b style="color:var(--gold2)">${m.score}/${m.maxMarks}</b>
+          </div>`).join('')
+        : '<div style="font-size:0.72rem;color:var(--gray);text-align:center;padding:15px;">No practice tests</div>';
+      const examItemsHtml = formalResults.length
+        ? formalResults.slice().reverse().map(r => `
+          <div style="font-size:0.75rem;border-bottom:1px solid rgba(255,255,255,0.04);padding:6px 0;display:flex;justify-content:space-between">
+            <div>
+              <b style="color:var(--white)">${esc(r.exam)}</b>
+              <div style="font-size:0.65rem;color:var(--gray)">${r.date}</div>
+            </div>
+            <b class="${r.passed ? 'pct-pass' : 'pct-fail'}" style="font-size:0.75rem;padding:0">${r.pct}% (${r.grade})</b>
+          </div>`).join('')
+        : '<div style="font-size:0.72rem;color:var(--gray);text-align:center;padding:15px;">No formal exams</div>';
+      const avatarHtml = stu.photo
+        ? `<img src="${stu.photo}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;filter:${stu.avatarFilter || ''}"/>`
+        : `<span style="font-size:2rem;font-weight:800;color:var(--gold2)">${stu.name.charAt(0)}</span>`;
+      const joinedOn = stu.approvedAt
+        ? new Date(stu.approvedAt).toLocaleDateString('en-IN')
+        : '—';
+      document.getElementById('profileContent').innerHTML = `
+        <div style="display:flex;gap:16px;align-items:center;margin-bottom:16px;flex-wrap:wrap">
+          <div style="width:80px;height:80px;border-radius:50%;border:2px solid var(--gold);overflow:hidden;flex-shrink:0;background:rgba(212,175,55,0.06);display:flex;align-items:center;justify-content:center">
+            ${avatarHtml}
+          </div>
+          <div style="flex:1;min-width:180px">
+            <h3 style="font-size:1.25rem;color:var(--white);margin-bottom:2px">${esc(stu.name)}</h3>
+            <div style="font-size:0.75rem;color:var(--gold2);margin-bottom:4px">Std ${esc(stu.cls)} — ${esc(stu.stream)}</div>
+            <div style="font-size:0.7rem;color:var(--gray)">Phone: <b style="color:var(--white)">${esc(stu.phone || '—')}</b> &nbsp;·&nbsp; Joined: ${joinedOn}</div>
+          </div>
+        </div>
+        <hr style="border:none;border-top:1px solid rgba(255,255,255,0.08);margin-bottom:14px"/>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:14px">
+          <div style="background:rgba(212,175,55,.04);border:1px solid rgba(212,175,55,.14);border-radius:var(--r-sm);padding:6px;text-align:center">
+            <div style="font-size:1.1rem;font-weight:900;color:var(--gold2)">${quizCount}</div>
+            <div style="font-size:0.55rem;color:var(--gray);text-transform:uppercase">Quizzes</div>
+          </div>
+          <div style="background:rgba(212,175,55,.04);border:1px solid rgba(212,175,55,.14);border-radius:var(--r-sm);padding:6px;text-align:center">
+            <div style="font-size:1.1rem;font-weight:900;color:var(--gold2)">${quizAvg}</div>
+            <div style="font-size:0.55rem;color:var(--gray);text-transform:uppercase">Quiz Avg</div>
+          </div>
+          <div style="background:rgba(212,175,55,.04);border:1px solid rgba(212,175,55,.14);border-radius:var(--r-sm);padding:6px;text-align:center">
+            <div style="font-size:1.1rem;font-weight:900;color:var(--gold2)">${examCount}</div>
+            <div style="font-size:0.55rem;color:var(--gray);text-transform:uppercase">Exams</div>
+          </div>
+          <div style="background:rgba(212,175,55,.04);border:1px solid rgba(212,175,55,.14);border-radius:var(--r-sm);padding:6px;text-align:center">
+            <div style="font-size:1.1rem;font-weight:900;color:var(--gold2)">${examAvg}</div>
+            <div style="font-size:0.55rem;color:var(--gray);text-transform:uppercase">Exam Avg</div>
+          </div>
+        </div>
+        <div style="background:linear-gradient(135deg,rgba(212,175,55,.05),rgba(13,25,45,.35));border:1px solid rgba(212,175,55,.22);border-radius:var(--r-sm);padding:10px;margin-bottom:14px">
+          <div style="font-size:0.65rem;color:var(--gold2);font-weight:700;text-transform:uppercase;margin-bottom:4px">💡 Academic Profile</div>
+          <div style="font-size:0.73rem;color:var(--gray);line-height:1.45">
+            • 📈 <b style="color:var(--white)">Strength:</b> ${esc(strength)}<br/>
+            • 🎯 <b style="color:var(--white)">Target:</b> ${esc(target)}
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div>
+            <div style="font-size:0.65rem;color:var(--gold2);text-transform:uppercase;font-weight:700;margin-bottom:4px">Practice tests</div>
+            <div style="max-height:120px;overflow-y:auto;border:1px solid rgba(255,255,255,0.05);border-radius:6px;padding:6px;background:rgba(0,0,0,0.15)">
+              ${quizItemsHtml}
+            </div>
+          </div>
+          <div>
+            <div style="font-size:0.65rem;color:var(--gold2);text-transform:uppercase;font-weight:700;margin-bottom:4px">Formal Exams</div>
+            <div style="max-height:120px;overflow-y:auto;border:1px solid rgba(255,255,255,0.05);border-radius:6px;padding:6px;background:rgba(0,0,0,0.15)">
+              ${examItemsHtml}
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('profileModal').style.display = 'flex';
+    };
+
     // ═══════════════════════════════════════════
     // 3D PROFILE & PERFORMANCE VISUALIZER
     // ═══════════════════════════════════════════
@@ -921,6 +1034,7 @@
     @keyframes float{0%,100%{transform:translateY(0);}50%{transform:translateY(-8px);}}
     @keyframes flash{from{opacity:1;}to{opacity:.3;}}
     @keyframes badge-glow{0%,100%{box-shadow:0 0 10px rgba(212,175,55,.2);}50%{box-shadow:0 0 20px rgba(212,175,55,.45);}}
+    @keyframes modal-enter{from{opacity:0;transform:scale(.95) translateY(-18px);}to{opacity:1;transform:scale(1) translateY(0);}}
 
     /* RESPONSIVE */
     /* 3D PROFILE & PERFORMANCE GRAPH */
@@ -1085,8 +1199,8 @@
 
     <!-- Header -->
     <div class="dash-header">
-      <div class="header-circle" id="hAvatar"><span class="av-letter">?</span></div>
-      <div>
+      <div class="header-circle" id="hAvatar" style="cursor:pointer" onclick="viewMyProfile()"><span class="av-letter">?</span></div>
+      <div style="cursor:pointer" onclick="viewMyProfile()">
         <div class="h-name" id="hName">Student</div>
         <div class="h-meta" id="hMeta">—</div>
       </div>
@@ -1199,6 +1313,17 @@
 
     </div><!-- /dash-container -->
   </div><!-- /screen-dashboard -->
+
+  <!-- PROFILE MODAL -->
+  <div class="modal-overlay" id="profileModal" style="display:none; position:fixed; inset:0; background:rgba(3,7,15,0.85); z-index:200; padding:20px; backdrop-filter:blur(14px); align-items:center; justify-content:center">
+    <div class="quiz-card" style="max-width:440px; width:100%; margin:auto; animation:modal-enter .35s var(--ease); border:1px solid var(--gold)">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; padding-bottom:12px; border-bottom:1px solid rgba(212,175,55,0.15)">
+        <span style="font-size:1.1rem; font-weight:800; color:var(--gold2)">👤 My Student Profile</span>
+        <button onclick="closeProfileModal()" style="background:none; border:none; color:var(--gray); font-size:1.6rem; cursor:pointer; font-weight:700">✕</button>
+      </div>
+      <div id="profileContent" style="max-height: 80vh; overflow-y: auto;"></div>
+    </div>
+  </div>
 
   <div class="toast" id="toast"></div>
 </body>
